@@ -227,7 +227,12 @@ fun LifeMathisPlanGate(
                         onOpenPlans = onOpenPlans,
                         onStatus = onStatus,
                         onAccessGranted = onAccessGranted,
-                        onPlanDetails = onPlanDetails
+                        onSelectFree = {
+                            activePlanId = plan.id
+                            onPlanDetails(plan.id, plan.name, plan.features)
+                            onAccessGranted(true)
+                            onStatus("Free plan selected. You can continue using Life Mathis.")
+                        }
                     )
                 }
             }
@@ -243,7 +248,7 @@ private fun LifeMathisGateCard(
     onOpenPlans: () -> Unit,
     onStatus: (String) -> Unit,
     onAccessGranted: (Boolean) -> Unit,
-    onPlanDetails: (String, String, List<String>) -> Unit = { _, _, _ -> }
+    onSelectFree: () -> Unit = {}
 ) {
     val periods = listOf("monthly", "yearly").filter { plan.price.containsKey(it) }
     var selectedPeriod by remember(plan.id) {
@@ -316,12 +321,7 @@ private fun LifeMathisGateCard(
 
             if (isFree) {
                 Button(
-                    onClick = {
-                        activePlanId = plan.id
-                        onPlanDetails(plan.id, plan.name, plan.features)
-                        onAccessGranted(true)
-                        onStatus("Life Mathis Free is selected. You can continue with the free plan.")
-                    },
+                    onClick = onSelectFree,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (active) "Current active plan" else "Continue on AI Life Mathis Free")
