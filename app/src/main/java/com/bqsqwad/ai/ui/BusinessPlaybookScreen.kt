@@ -26,6 +26,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+private object BusinessPlaybookCatalogCache {
+    private val entries = mutableMapOf<String, JSONObject>()
+    fun get(workspaceId: String): JSONObject? = entries[workspaceId]
+    fun put(workspaceId: String, value: JSONObject) { entries[workspaceId] = value }
+}
+
 /** Android Business AI playbook console — mirrors website /business/playbooks. */
 @Composable
 fun BusinessPlaybookScreen(
@@ -33,7 +39,7 @@ fun BusinessPlaybookScreen(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    var catalog by remember { mutableStateOf<JSONObject?>(null) }
+    var catalog by remember(workspaceId) { mutableStateOf(BusinessPlaybookCatalogCache.get(workspaceId)) }
     var status by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -44,12 +50,15 @@ fun BusinessPlaybookScreen(
             error = null
             runCatching {
                 withContext(Dispatchers.IO) { BusinessPlaybookClient().catalog(workspaceId) }
-            }.onSuccess { catalog = it }.onFailure { error = it.message }
+            }.onSuccess {
+                catalog = it
+                BusinessPlaybookCatalogCache.put(workspaceId, it)
+            }.onFailure { error = it.message }
             busy = false
         }
     }
 
-    LaunchedEffect(workspaceId) { reload() }
+    LaunchedEffect(workspaceId) { if (catalog == null) reload() }
 
     // BusinessWorkspaceScreen already owns the vertical scroll container.
     // A second unbounded verticalScroll here can crash Compose when this screen
