@@ -2390,8 +2390,9 @@ async function runConnectorAwareOpenAI(env, user, control, message, system, conv
   const owned = (Array.isArray(sessions) ? sessions : []).filter(item =>
     item && item.uid === user.uid && item.sessionId && COMPOSIO_TOOLKITS.has(String(item.toolkit || ""))
   ).filter(item => item.active !== false && !["disconnected", "revoked", "expired", "inactive"].includes(String(item.status || "").toLowerCase())).slice(0, 18);
-  // Android chat uses this Responses API route for tool-driven image generation too.
-  if (!owned.length && !memoryEnabled && conversationUsedConnectors !== true) return null;
+  const isCodron = String(control?.modelKey || "").toLowerCase() === "bq-codron" || control?.modelId === "gpt-5.6-luna";
+  // Android chat uses this Responses API route for tool-driven image generation, connectors, and BQ-Codron tools.
+  if (!owned.length && !memoryEnabled && conversationUsedConnectors !== true && !isCodron) return null;
   const connectedServiceEntries = await Promise.all(owned.map(async (session) => {
     const toolkit = String(session.toolkit || "");
     const permission = await firestoreGet("composioPermissions/" + user.uid + "__" + toolkit).catch(() => null);
@@ -2422,7 +2423,7 @@ async function runConnectorAwareOpenAI(env, user, control, message, system, conv
       const data = await response.json().catch(() => ({}));
       const tools = Array.isArray(data.tools) ? data.tools : Array.isArray(data.items) ? data.items : [];
       for (const item of tools) {
-        if (toolDefs.length >= 16) break;
+        if (toolDefs.length >= (isCodron ? 32 : 16)) break;
         const slug = String(item.slug || item.name || "").trim().toUpperCase();
         if (!/^[A-Z0-9_]{1,100}$/.test(slug)) continue;
         const prefix = toolkit === "one_drive" ? "ONE_DRIVE_" : toolkit === "outlook" ? "OUTLOOK_" : toolkit.toUpperCase() + "_";
@@ -2467,9 +2468,9 @@ async function runConnectorAwareOpenAI(env, user, control, message, system, conv
         toolMap.set(name, { toolkit: "github", slug: fb.slug });
       }
     }
-    if (toolDefs.length >= 16) break;
+    if (toolDefs.length >= (isCodron ? 32 : 16)) break;
   }
-  if (memoryEnabled && toolDefs.length < 12) {
+  if (memoryEnabled && toolDefs.length < (isCodron ? 24 : 12)) {
     toolDefs.push({
       type: "function",
       name: "remember_fact",

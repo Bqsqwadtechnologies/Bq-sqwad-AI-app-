@@ -8291,8 +8291,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onOpenSign
     var mutedNotificationKinds by remember(uid) { mutableStateOf<Set<String>>(emptySet()) }
     val notificationKinds = remember {
         listOf(
-            "chat" to "Chat", "image" to "Image", "video" to "Video",
-            "video-edit" to "Video edits", "file" to "Files", "training" to "Training",
+            "chat" to "Chat", "image" to "Image", "file" to "Files", "training" to "Training",
             "system" to "System", "team_invite" to "Team invites", "team_join" to "Team joins",
             "team_message" to "Team messages", "task" to "Tasks", "sales" to "Sales",
             "plan" to "Plans", "credits" to "Credits"
