@@ -110,9 +110,9 @@ async function persistGeneratedImage(user, encoded, id, prompt, operation = "gen
         contentType: "image/png", status: "ready", sourcePlatform: "android"
       });
 
-      // Automatically sync generated image to File Box (keeps newest 8, purges evicted from storage)
-      const fileBoxDoc = await firestoreGet("fileBox/" + String(user.uid)).catch(() => null) || {};
-      const currentItems = Array.isArray(fileBoxDoc.items) ? fileBoxDoc.items : [];
+      // Automatically sync generated media to the shared File Box. Use a
+      // Firestore compare-and-set loop so a simultaneous upload cannot be
+      // overwritten by this generated-image update.
       const newFileItem = {
         id,
         uid: String(user.uid),
@@ -128,15 +128,47 @@ async function persistGeneratedImage(user, encoded, id, prompt, operation = "gen
         expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
         retentionDays: 30
       };
-      const retained = retainFileBoxItems([newFileItem, ...currentItems]);
-      const retainedPaths = new Set(retained.map(it => String(it.objectPath || "")).filter(Boolean));
-      const evicted = currentItems.filter(it => it.objectPath && !retainedPaths.has(String(it.objectPath)));
-      await firestoreSet("fileBox/" + String(user.uid), {
-        uid: String(user.uid),
-        items: retained,
-        retentionDays: fileBoxDoc.retentionDays || 30,
-        updatedAt: new Date()
-      }, true).catch(() => {});
+      let retained = null;
+      let evicted = [];
+      let lastFileBoxConflict = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const fileBoxDoc = await firestoreGet("fileBox/" + String(user.uid)).catch(() => null);
+        const currentItems = Array.isArray(fileBoxDoc?.items) ? fileBoxDoc.items : [];
+        const nowMs = Date.now();
+        const expired = currentItems.filter(item => {
+          const expiry = Date.parse(String(item.expiresAt || ""));
+          return !Number.isFinite(expiry) || expiry <= nowMs;
+        });
+        const active = currentItems.filter(item => {
+          const expiry = Date.parse(String(item.expiresAt || ""));
+          return Number.isFinite(expiry) && expiry > nowMs;
+        });
+        retained = retainFileBoxItems([newFileItem, ...active]);
+        const retainedPaths = new Set(retained.map(item => String(item.objectPath || "")).filter(Boolean));
+        evicted = [
+          ...expired,
+          ...active.filter(item => item.objectPath && !retainedPaths.has(String(item.objectPath)))
+        ];
+        const { __updateTime: updateTime } = fileBoxDoc || {};
+        try {
+          await firestoreCommit([{
+            path: "fileBox/" + String(user.uid),
+            data: {
+              uid: String(user.uid),
+              items: retained,
+              retentionDays: [7, 14, 30, 90].includes(Number(fileBoxDoc?.retentionDays)) ? Number(fileBoxDoc.retentionDays) : 30,
+              updatedAt: new Date()
+            },
+            ...(updateTime ? { updateTime } : { create: true })
+          }]);
+          lastFileBoxConflict = null;
+          break;
+        } catch (error) {
+          lastFileBoxConflict = error;
+          retained = null;
+        }
+      }
+      if (!retained) throw lastFileBoxConflict || new Error("generated_file_box_conflict");
       for (const ev of evicted) {
         if (ev.objectPath && String(ev.objectPath) !== objectPath) {
           await deleteSupabaseStorageObject(ev.bucket || bucket, String(ev.objectPath)).catch(() => {});
