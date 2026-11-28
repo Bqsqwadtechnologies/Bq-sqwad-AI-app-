@@ -194,19 +194,19 @@ fun CompleteLearningStudioWorkspace(
         val manager = billing
         when {
             plan == null -> error = "The selected Learning plan is not available in the current catalog. Refresh and try again."
-            !plan.playEligible -> error = "Google Play checkout is not enabled for this Learning plan."
-            productId.isNullOrBlank() -> error = "Google Play product is not configured for this Learning plan."
-            manager == null -> error = "Google Play checkout is still initializing. Please wait and try again."
+            !plan.playEligible -> error = "Secure checkout is not enabled for this Learning plan."
+            productId.isNullOrBlank() -> error = "Product is not configured for this Learning plan."
+            manager == null -> error = "Checkout is still initializing. Please wait and try again."
             else -> {
-                error = "Preparing secure Google Play checkout…"
+                error = "Preparing secure checkout…"
                 manager.refreshProductThen(productId, "subs") { available ->
                     if (!available) {
-                        error = "Google Play could not load this Learning subscription. Check your connection and retry."
+                        error = "Could not load this Learning subscription. Check your connection and retry."
                     } else {
                         val basePlan = plan.basePlans.firstOrNull()
                         val result = manager.launchPurchase(productId, basePlan)
                         if (result == null || result.responseCode != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) {
-                            error = "Google Play checkout could not be opened for this Learning plan. Please retry."
+                            error = "Checkout could not be opened for this Learning plan. Please retry."
                         } else {
                             error = null
                         }
@@ -432,7 +432,7 @@ fun CompleteLearningStudioWorkspace(
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Upgrade to Scholar with Google Play")
+                            Text("Upgrade to Scholar")
                         }
                     }
                 }

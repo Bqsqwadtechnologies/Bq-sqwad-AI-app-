@@ -86,19 +86,19 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
         val manager = billing
         when {
             plan == null -> notice = "The selected TruthGuard plan is not available. Refresh and try again."
-            !plan.playEligible -> notice = "Google Play checkout is not enabled for this TruthGuard plan."
-            productId.isNullOrBlank() -> notice = "Google Play product is not configured for this TruthGuard plan."
-            manager == null -> notice = "Google Play checkout is still initializing. Please wait and try again."
+            !plan.playEligible -> notice = "Secure checkout is not enabled for this TruthGuard plan."
+            productId.isNullOrBlank() -> notice = "Product is not configured for this TruthGuard plan."
+            manager == null -> notice = "Checkout is still initializing. Please wait and try again."
             else -> {
-                notice = "Preparing secure Google Play checkout…"
+                notice = "Preparing secure checkout…"
                 manager.refreshProductThen(productId, "subs") { available ->
                     if (!available) {
-                        notice = "Google Play could not load this TruthGuard subscription. Check your connection and retry."
+                        notice = "Could not load this TruthGuard subscription. Check your connection and retry."
                     } else {
                         val basePlan = plan.basePlans.firstOrNull()
                         val result = manager.launchPurchase(productId, basePlan)
                         if (result == null || result.responseCode != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) {
-                            notice = "Google Play checkout could not be opened for this TruthGuard plan. Please retry."
+                            notice = "Checkout could not be opened for this TruthGuard plan. Please retry."
                         } else {
                             notice = null
                         }
@@ -198,7 +198,7 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { TruthGuardHero(activePlanId, isAdmin, plans.firstOrNull { it.id == activePlanId }) { buyTruthGuardPlan("tgplus") } }
-        item { TruthGuardPlanStrip(plans, activePlanId, isAdmin, ::buyTruthGuardPlan) }
+        item { TruthGuardPlanStrip(plans, activePlanId, isAdmin, onOpenPlans) }
         if (!webSearchEnabled) item {
             SurfaceCard("Web Search is off", "Turn it on in Settings to verify claims against current web evidence.")
             OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Open Settings") }
@@ -390,14 +390,14 @@ private fun TruthGuardHero(planId: String, isAdmin: Boolean, plan: TruthGuardPla
                         Text(plan.trialDays.toString() + "-day free trial", style = MaterialTheme.typography.labelMedium)
                     }
                 }
-                if (!isAdmin) OutlinedButton(onClick = onBuyPlan) { Text("Subscribe with Google Play") }
+                if (!isAdmin) OutlinedButton(onClick = onBuyPlan) { Text("Subscribe to Plan") }
             }
         }
     }
 }
 
 @Composable
-private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: String, isAdmin: Boolean, onBuyPlan: (String) -> Unit) {
+private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: String, isAdmin: Boolean, onOpenPlans: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("TruthGuard plans", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         plans.forEach { plan ->
@@ -420,7 +420,7 @@ private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: Strin
                     }
                     if (limitText.isNotBlank()) Text(limitText, style = MaterialTheme.typography.labelSmall)
                     if (plan.trialEligible && plan.trialDays > 0) Text(plan.trialDays.toString() + "-day free trial", style = MaterialTheme.typography.labelMedium)
-                    if (!active && !isAdmin && plan.playEligible) TextButton(onClick = { onBuyPlan(plan.id) }) { Text("Subscribe with Google Play") }
+                    if (!active && !isAdmin && plan.playEligible) TextButton(onClick = onOpenPlans) { Text("Subscribe to Plan") }
                 }
             }
         }
