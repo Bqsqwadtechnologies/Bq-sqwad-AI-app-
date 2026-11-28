@@ -143,7 +143,15 @@ async function persistGeneratedImage(user, encoded, id, prompt, operation = "gen
           const expiry = Date.parse(String(item.expiresAt || ""));
           return Number.isFinite(expiry) && expiry > nowMs;
         });
-        retained = retainFileBoxItems([newFileItem, ...active]);
+        const retentionDays = [7, 14, 30, 90].includes(Number(fileBoxDoc?.retentionDays))
+          ? Number(fileBoxDoc.retentionDays)
+          : 30;
+        const fileBoxItem = {
+          ...newFileItem,
+          expiresAt: new Date(nowMs + retentionDays * 86400000).toISOString(),
+          retentionDays
+        };
+        retained = retainFileBoxItems([fileBoxItem, ...active]);
         const retainedPaths = new Set(retained.map(item => String(item.objectPath || "")).filter(Boolean));
         evicted = [
           ...expired,
@@ -156,7 +164,7 @@ async function persistGeneratedImage(user, encoded, id, prompt, operation = "gen
             data: {
               uid: String(user.uid),
               items: retained,
-              retentionDays: [7, 14, 30, 90].includes(Number(fileBoxDoc?.retentionDays)) ? Number(fileBoxDoc.retentionDays) : 30,
+              retentionDays,
               updatedAt: new Date()
             },
             ...(updateTime ? { updateTime } : { create: true })
