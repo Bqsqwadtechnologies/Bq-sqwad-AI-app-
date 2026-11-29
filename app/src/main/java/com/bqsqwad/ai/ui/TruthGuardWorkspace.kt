@@ -3,21 +3,27 @@ package com.bqsqwad.ai.ui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FactCheck
-import androidx.compose.material.icons.filled.ManageSearch
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bqsqwad.ai.core.PlayBillingClient
 import com.bqsqwad.ai.core.WorkspaceApiClient
 import kotlinx.coroutines.launch
@@ -37,6 +43,26 @@ private data class TruthGuardPlan(
     val playEligible: Boolean
 )
 
+enum class VerdictType(val label: String, val bg: Color, val fg: Color) {
+    VERIFIED_TRUE("Verified True", Color(0xFF064E3B), Color(0xFF34D399)),
+    MOSTLY_TRUE("Mostly True", Color(0xFF064E3B), Color(0xFF34D399)),
+    MIXED("Mixed Evidence", Color(0xFF78350F), Color(0xFFFBBF24)),
+    MOSTLY_FALSE("Mostly False", Color(0xFF7C2D12), Color(0xFFFB923C)),
+    VERIFIED_FALSE("Verified False", Color(0xFF881337), Color(0xFFFB7185)),
+    UNVERIFIED("Not Enough Evidence", Color(0xFF1E293B), Color(0xFF94A3B8));
+
+    companion object {
+        fun fromString(str: String?): VerdictType = when (str?.lowercase()?.trim()) {
+            "verified_true", "true" -> VERIFIED_TRUE
+            "mostly_true" -> MOSTLY_TRUE
+            "mixed", "mixed_evidence" -> MIXED
+            "mostly_false" -> MOSTLY_FALSE
+            "verified_false", "false" -> VERIFIED_FALSE
+            else -> UNVERIFIED
+        }
+    }
+}
+
 @Composable
 fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
@@ -49,25 +75,16 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
     var busy by remember { mutableStateOf(false) }
     var deepResearch by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
-    var savingSettings by remember { mutableStateOf(false) }
-    var settingsNotice by remember { mutableStateOf<String?>(null) }
     val prefs = context.getSharedPreferences("bq_truthguard_settings", android.content.Context.MODE_PRIVATE)
     var showSources by remember { mutableStateOf(prefs.getBoolean("showSources", true)) }
     var showReliability by remember { mutableStateOf(prefs.getBoolean("showReliability", true)) }
-    var conservativeVerdicts by remember { mutableStateOf(prefs.getBoolean("conservativeVerdicts", true)) }
-    var saveHistory by remember { mutableStateOf(prefs.getBoolean("saveHistory", true)) }
-    var defaultDeepResearch by remember { mutableStateOf(prefs.getBoolean("defaultDeepResearch", false)) }
     var notice by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<JSONObject?>(null) }
     var history by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var plans by remember { mutableStateOf<List<TruthGuardPlan>>(emptyList()) }
     var activePlanId by remember { mutableStateOf("truthguardfree") }
-    var adminTestMode by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(true) }
 
-    val isAdmin = adminTestMode || activePlanId == "admin-unlimited"
-    val proOrHigher = isAdmin || activePlanId == "tgpro" || activePlanId == "tgteam"
-
+    val proOrHigher = activePlanId == "tgpro" || activePlanId == "tgteam" || activePlanId == "admin-unlimited"
 
     DisposableEffect(activity) {
         if (activity != null) {
@@ -80,412 +97,477 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
         }
     }
 
-    fun buyTruthGuardPlan(planId: String) {
-        val plan = plans.firstOrNull { it.id == planId }
-        val productId = plan?.productId
-        val manager = billing
-        when {
-            plan == null -> notice = "The selected TruthGuard plan is not available. Refresh and try again."
-            !plan.playEligible -> notice = "Secure checkout is not enabled for this TruthGuard plan."
-            productId.isNullOrBlank() -> notice = "Product is not configured for this TruthGuard plan."
-            manager == null -> notice = "Checkout is still initializing. Please wait and try again."
-            else -> {
-                notice = "Preparing secure checkout…"
-                manager.refreshProductThen(productId, "subs") { available ->
-                    if (!available) {
-                        notice = "Could not load this TruthGuard subscription. Check your connection and retry."
-                    } else {
-                        val basePlan = plan.basePlans.firstOrNull()
-                        val result = manager.launchPurchase(productId, basePlan)
-                        if (result == null || result.responseCode != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) {
-                            notice = "Checkout could not be opened for this TruthGuard plan. Please retry."
-                        } else {
-                            notice = null
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     LaunchedEffect(Unit) {
-        loading = true
-        runCatching {
-            val api = WorkspaceApiClient()
-            val catalog = api.truthGuardCatalog()
-            activePlanId = catalog.optString("activePlanId", "truthguardfree")
-            adminTestMode = catalog.optBoolean("adminTestMode", false)
-            plans = parseTruthGuardPlans(catalog)
-            val settings = catalog.optJSONObject("settings")
-            if (settings != null) {
-                if (settings.has("showSources")) showSources = settings.optBoolean("showSources")
-                if (settings.has("showReliability")) showReliability = settings.optBoolean("showReliability")
-                if (settings.has("conservativeVerdicts")) conservativeVerdicts = settings.optBoolean("conservativeVerdicts")
-                if (settings.has("saveHistory")) saveHistory = settings.optBoolean("saveHistory")
-                if (settings.has("defaultDeepResearch")) defaultDeepResearch = settings.optBoolean("defaultDeepResearch")
-            }
-            deepResearch = defaultDeepResearch && (adminTestMode || catalog.optString("activePlanId") in setOf("tgpro", "tgteam"))
-            history = api.truthGuardHistory()
-        }.onFailure { notice = safeUserFacingIssue(it, "TruthGuard could not load.") }
-        loading = false
-    }
-
-    fun saveSettings() {
-        savingSettings = true
-        settingsNotice = null
-        prefs.edit()
-            .putBoolean("showSources", showSources)
-            .putBoolean("showReliability", showReliability)
-            .putBoolean("conservativeVerdicts", conservativeVerdicts)
-            .putBoolean("saveHistory", saveHistory)
-            .putBoolean("defaultDeepResearch", defaultDeepResearch)
-            .apply()
         scope.launch {
             runCatching {
-                WorkspaceApiClient().saveTruthGuardSettings(
-                    JSONObject()
-                        .put("showSources", showSources)
-                        .put("showReliability", showReliability)
-                        .put("conservativeVerdicts", conservativeVerdicts)
-                        .put("saveHistory", saveHistory)
-                        .put("defaultDeepResearch", defaultDeepResearch && proOrHigher)
-                )
-            }.onSuccess {
-                settingsNotice = "Settings saved successfully."
-            }.onFailure {
-                settingsNotice = safeUserFacingIssue(it, "Settings saved on device. Server sync pending.")
+                val catalog = WorkspaceApiClient.getTruthGuardCatalog()
+                if (catalog.has("plans")) {
+                    plans = parseTruthGuardPlans(catalog)
+                }
+                activePlanId = catalog.optString("activePlanId", "truthguardfree")
             }
-            savingSettings = false
+            runCatching {
+                val hist = WorkspaceApiClient.getTruthGuardHistory()
+                val list = mutableListOf<JSONObject>()
+                val arr = hist.optJSONArray("history") ?: hist.optJSONArray("items") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { list.add(it) }
+                }
+                history = list
+            }
         }
     }
 
     fun verify() {
-        val text = claim.trim()
-        if (text.isBlank()) {
-            notice = "Enter a claim to verify."
-            return
-        }
-        if (!webSearchEnabled) {
-            webSearchEnabled = true
-            context.getSharedPreferences("bq_sqwad_ui", android.content.Context.MODE_PRIVATE)
-                .edit().putBoolean("web_search_enabled", true).apply()
-        }
-        if (deepResearch && !proOrHigher) {
-            notice = "Deep Evidence Sweep requires TruthGuard Pro or Team."
-            return
-        }
+        if (claim.isBlank()) return
         busy = true
         notice = null
         scope.launch {
-            runCatching { WorkspaceApiClient().truthGuardCheck(text, deepResearch) }
-                .onSuccess {
-                    result = it
-                    if (saveHistory) runCatching { history = WorkspaceApiClient().truthGuardHistory() }
-                }
-                .onFailure { notice = safeUserFacingIssue(it, "TruthGuard verification failed.") }
+            val resp = WorkspaceApiClient.checkClaim(claim.trim(), deepResearch)
             busy = false
+            if (resp.optBoolean("success", false) || resp.has("verdict") || resp.has("analysis") || resp.has("headline")) {
+                result = resp
+                val updated = mutableListOf<JSONObject>()
+                updated.add(resp)
+                updated.addAll(history.take(9))
+                history = updated
+            } else {
+                notice = resp.optString("error", "Verification request failed. Please check your network and try again.")
+            }
         }
-    }
-
-    if (loading) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BqSqwadLoadingIndicator(Modifier.size(56.dp)) }
-        return
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 14.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)
     ) {
-        item { TruthGuardHero(activePlanId, isAdmin, plans.firstOrNull { it.id == activePlanId }) { buyTruthGuardPlan("tgplus") } }
-        item { TruthGuardPlanStrip(plans, activePlanId, isAdmin, onOpenPlans) }
-        if (!webSearchEnabled) item {
-            SurfaceCard("Web Search is off", "Turn it on in Settings to verify claims against current web evidence.")
-            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Open Settings") }
-        }
-
         item {
-            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, tonalElevation = 3.dp, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                when {
-                                    isAdmin -> "TruthGuard Verification Console"
-                                    activePlanId == "truthguardfree" -> "Quick Verdict Desk"
-                                    activePlanId == "tgplus" -> "Live Evidence & Source Desk"
-                                    activePlanId == "tgpro" -> "Deep Evidence Research Lab"
-                                    activePlanId == "tgteam" -> "Team Verification Command"
-                                    else -> "TruthGuard Workspace"
-                                },
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                when (activePlanId) {
-                                    "truthguardfree" -> "5 checks each month · verdict, confidence, explanation and up to 3 cited sources"
-                                    "tgplus" -> "150 checks each month · live evidence, source reliability, bias signals and history"
-                                    "tgpro" -> "1,000 checks each month · deep evidence sweeps and long-claim breakdowns"
-                                    "tgteam" -> "Fair-use unlimited · shared organization verification history"
-                                    else -> "Plan-aware evidence verification"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+            // Header matching website
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
-                        Icon(
-                            when (activePlanId) {
-                                "truthguardfree" -> Icons.Default.FactCheck
-                                "tgplus" -> Icons.Default.ManageSearch
-                                "tgpro" -> Icons.Default.Science
-                                else -> Icons.Default.VerifiedUser
-                            },
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(30.dp)
+                        Text(
+                            text = "TruthGuard AI",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                    Text(
-                        when {
-                            activePlanId == "truthguardfree" -> "Concise claim verification with current evidence."
-                            activePlanId == "tgplus" -> "Live evidence, source notes and manipulation signals."
-                            activePlanId == "tgpro" -> "Deep evidence sweeps and long-claim breakdowns."
-                            activePlanId == "tgteam" -> "Full verification workflow with fair-use access."
-                            else -> "Evidence-first claim verification."
+                    AssistChip(
+                        onClick = onOpenPlans,
+                        label = {
+                            Text(
+                                when (activePlanId) {
+                                    "tgplus" -> "PLUS"
+                                    "tgpro" -> "PRO"
+                                    "tgteam" -> "TEAM"
+                                    else -> "FREE"
+                                },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
                         },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                            labelColor = MaterialTheme.colorScheme.primary
+                        )
                     )
+                }
+                Text(
+                    text = "Verify any claim with live web evidence, citations, and confidence scoring.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Input Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                     OutlinedTextField(
                         value = claim,
                         onValueChange = { claim = it; notice = null },
-                        Modifier.fillMaxWidth(),
-                        minLines = 4,
-                        maxLines = 8,
-                        label = { Text("Claim to verify") },
-                        placeholder = { Text("Paste a statement, headline, post, or claim…") }
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 6,
+                        placeholder = { Text("Paste any claim, news headline, rumor, or statement to verify…") },
+                        shape = RoundedCornerShape(12.dp)
                     )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Deep Evidence Sweep", fontWeight = FontWeight.SemiBold)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.TravelExplore,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = if (deepResearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Column {
+                                Text("Deep Evidence Sweep", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    if (proOrHigher) "Pro multi-source sweep" else "Available on Pro",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = deepResearch,
+                            onCheckedChange = { deepResearch = it },
+                            enabled = proOrHigher
+                        )
+                    }
+
+                    Button(
+                        onClick = ::verify,
+                        enabled = !busy && claim.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Verifying Evidence…")
+                        } else {
+                            Icon(Icons.Default.FactCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Verify Claim")
+                        }
+                    }
+
+                    if (notice != null) {
+                        Text(
+                            text = notice ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+
+        // Verification Result matching website VerdictCard
+        result?.let { res ->
+            item {
+                TruthGuardVerdictCard(res, showSources, showReliability)
+            }
+        }
+
+        // Recent Verifications
+        if (history.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Recent Verifications",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            items(history) { item ->
+                TruthGuardHistoryCard(item) {
+                    claim = item.optString("claim")
+                    result = item
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TruthGuardVerdictCard(result: JSONObject, showSources: Boolean, showReliability: Boolean) {
+    val context = LocalContext.current
+    val rawVerdict = result.optString("verdict").ifBlank {
+        result.optString("label")
+    }
+    val verdictType = VerdictType.fromString(rawVerdict)
+    val confidence = result.optInt("confidence", result.optInt("confidenceScore", 85))
+    val headline = result.optString("headline").ifBlank {
+        result.optString("summary").ifBlank { "Evidence Summary" }
+    }
+    val explanation = result.optString("explanation").ifBlank {
+        result.optString("analysis").ifBlank { "Analysis based on verified web sources." }
+    }
+    val checkedClaim = result.optString("claim")
+    val signals = result.optJSONArray("signals") ?: JSONArray()
+    val sources = result.optJSONArray("sources") ?: JSONArray()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.5.dp, verdictType.fg.copy(alpha = 0.4f))
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Verdict Badge & Confidence Score
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = verdictType.bg,
+                    border = BorderStroke(1.dp, verdictType.fg.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = verdictType.label,
+                        color = verdictType.fg,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.Verified,
+                        contentDescription = null,
+                        tint = verdictType.fg,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "$confidence% Confidence",
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            // Confidence Progress Bar
+            LinearProgressIndicator(
+                progress = { confidence / 100f },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = verdictType.fg,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+
+            // Headline
+            Text(
+                text = headline,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            // Explanation
+            Text(
+                text = explanation,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 22.sp
+            )
+
+            // Claim quote card
+            if (checkedClaim.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "CLAIM CHECKED",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = checkedClaim,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            // Bias & Context Signals
+            if (showReliability && signals.length() > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                Text(
+                    text = "Context & Bias Signals",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                for (i in 0 until signals.length()) {
+                    val sig = signals.optString(i)
+                    if (sig.isNotBlank()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier.size(16.dp).padding(top = 2.dp)
+                            )
                             Text(
-                                if (proOrHigher) "Available on Pro and Team." else "Upgrade to Pro or Team to unlock.",
+                                text = sig,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
-                            checked = deepResearch,
-                            enabled = proOrHigher,
-                            onCheckedChange = {
-                                if (it && !proOrHigher) notice = "Deep Evidence Sweep requires TruthGuard Pro or Team."
-                                else deepResearch = it
-                            }
-                        )
                     }
-                    Button(
-                        onClick = ::verify,
-                        enabled = !busy && claim.isNotBlank() && webSearchEnabled,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (busy) "Verifying…" else "Verify claim") }
-                    Text(
-                        "Successful checks use the server-controlled TruthGuard credit price. Plan limits are enforced on the backend.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "Disclaimer: TruthGuard verdicts and summaries are AI-generated for informational and research purposes only. They do not constitute licensed legal, medical, financial, or other professional advice.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
-        }
 
-        notice?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+            // Sources List
+            if (showSources && sources.length() > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                Text(
+                    text = "Cited Sources (${sources.length()})",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                for (i in 0 until sources.length()) {
+                    val src = sources.optJSONObject(i) ?: continue
+                    val title = src.optString("title").ifBlank { "Web Source" }
+                    val domain = src.optString("domain").ifBlank {
+                        src.optString("url").substringAfter("://").substringBefore("/")
+                    }
+                    val url = src.optString("url")
+                    val snippet = src.optString("snippet")
 
-        result?.let {
-            item { TruthGuardResultCard(it, showSources, showReliability) }
-        }
-
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("TruthGuard settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Evidence display, history and verification controls.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(onClick = { settingsOpen = !settingsOpen }) { Text(if (settingsOpen) "Hide" else "Open") }
-            }
-        }
-
-        if (settingsOpen) {
-            item {
-                Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, tonalElevation = 2.dp) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TruthGuardToggle("Evidence sources", "Show retrieved source cards.", showSources) { showSources = it }
-                        TruthGuardToggle("Reliability details", "Show source reliability context.", showReliability) { showReliability = it }
-                        TruthGuardToggle("Conservative verdicts", "Use cautious wording for incomplete or conflicting evidence.", conservativeVerdicts) { conservativeVerdicts = it }
-                        TruthGuardToggle("Save verification history", "Keep checks in your account history.", saveHistory) { saveHistory = it }
-                        TruthGuardToggle("Default to deep sweep", "Start with deep research when your plan supports it.", defaultDeepResearch) { defaultDeepResearch = it }
-                        settingsNotice?.let { msg ->
-                            val isErr = msg.contains("pending", ignoreCase = true) || msg.contains("error", ignoreCase = true) || msg.contains("fail", ignoreCase = true)
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isErr) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Button(onClick = ::saveSettings, Modifier.fillMaxWidth(), enabled = !savingSettings) {
-                            if (savingSettings) {
-                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Saving…")
-                            } else {
-                                Text("Save settings")
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = domain,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (url.isNotBlank()) {
+                                    Text(
+                                        text = "Open Link ↗",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            Text(text = title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            if (snippet.isNotBlank()) {
+                                Text(
+                                    text = snippet,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
                             }
                         }
                     }
                 }
-            }
-        }
-
-        item { Text("Verification history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-        if (history.isEmpty()) {
-            item { SurfaceCard("No checks yet", "Your saved TruthGuard checks will appear here.") }
-        } else {
-            items(history.take(20), key = { it.optString("id") }) { item ->
-                TruthGuardHistoryCard(item) { result = item }
             }
         }
     }
 }
 
 @Composable
-private fun TruthGuardHero(planId: String, isAdmin: Boolean, plan: TruthGuardPlan?, onBuyPlan: () -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun TruthGuardHistoryCard(item: JSONObject, onClick: () -> Unit) {
+    val claim = item.optString("claim")
+    val verdictType = VerdictType.fromString(item.optString("verdict"))
+    val headline = item.optString("headline").ifBlank { item.optString("analysis") }
+
+    OutlinedCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                BqLogo(48.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("TruthGuard AI", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = verdictType.bg
+                ) {
                     Text(
-                        "Evidence-aware fact checking, source analysis and claim review.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = verdictType.label,
+                        color = verdictType.fg,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
+                Text(
+                    text = item.optString("createdAt", "Recent"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (isAdmin) "Full access" else (plan?.name ?: "TruthGuard Free"), fontWeight = FontWeight.Bold)
-                    val price = plan?.price?.entries?.joinToString(" • ") { pair ->
-                        pair.key.replaceFirstChar { it.uppercase() } + ": " + pair.value
-                    }.orEmpty()
-                    if (price.isNotBlank()) Text(price, style = MaterialTheme.typography.bodySmall)
-                    if ((plan?.trialDays ?: 0) > 0 && plan?.trialEligible == true) {
-                        Text(plan.trialDays.toString() + "-day free trial", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-                if (!isAdmin) OutlinedButton(onClick = onBuyPlan) { Text("Subscribe to Plan") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: String, isAdmin: Boolean, onOpenPlans: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("TruthGuard plans", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        plans.forEach { plan ->
-            val active = !isAdmin && plan.id == activePlanId
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(plan.name, fontWeight = FontWeight.SemiBold)
-                            val price = plan.price.entries.joinToString(" • ") { pair ->
-                                pair.key.replaceFirstChar { it.uppercase() } + ": " + pair.value
-                            }
-                            if (price.isNotBlank()) Text(price, style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (active) AssistChip(onClick = {}, label = { Text("ACTIVE") })
-                    }
-                    if (plan.features.isNotEmpty()) Text(plan.features.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val limitText = plan.limits.entries.joinToString(" • ") { pair ->
-                        pair.key.replaceFirstChar { it.uppercase() } + ": " + pair.value
-                    }
-                    if (limitText.isNotBlank()) Text(limitText, style = MaterialTheme.typography.labelSmall)
-                    if (plan.trialEligible && plan.trialDays > 0) Text(plan.trialDays.toString() + "-day free trial", style = MaterialTheme.typography.labelMedium)
-                    if (!active && !isAdmin && plan.playEligible) TextButton(onClick = onOpenPlans) { Text("Subscribe to Plan") }
-                }
+            Text(text = claim, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2)
+            if (headline.isNotBlank()) {
+                Text(
+                    text = headline,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun TruthGuardResultCard(result: JSONObject, showSources: Boolean, showReliability: Boolean) {
-    val analysis = result.optString("analysis").ifBlank { "No analysis returned." }
-    val sources = result.optJSONArray("sources") ?: JSONArray()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, tonalElevation = 3.dp) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Verification result", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Claim", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            Text(result.optString("claim"))
-            HorizontalDivider()
-            Text(analysis, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Verification completed. Your plan and usage rules are applied automatically.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (showSources && sources.length() > 0) {
-                Text("Sources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                for (i in 0 until sources.length()) {
-                    val source = sources.optJSONObject(i) ?: continue
-                    OutlinedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(10.dp)) {
-                            Text((i + 1).toString() + ". " + source.optString("title"), fontWeight = FontWeight.SemiBold)
-                            if (showReliability) Text("Source-backed evidence retrieved for this check.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val url = source.optString("url")
-                            if (url.isNotBlank()) TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }) { Text("Open source") }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TruthGuardHistoryCard(item: JSONObject, onOpen: () -> Unit) {
-    OutlinedCard(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(item.optString("claim"), fontWeight = FontWeight.SemiBold, maxLines = 3)
-            Text(
-                item.optString("depth", "standard").replaceFirstChar { it.uppercase() } + " • " + item.optString("planId", "truthguardfree"),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(item.optString("createdAt", ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(item.optString("analysis"), maxLines = 4, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun TruthGuardToggle(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -498,14 +580,7 @@ private fun parseTruthGuardPlans(body: JSONObject): List<TruthGuardPlan> {
         val priceKeys = priceObject.keys()
         while (priceKeys.hasNext()) {
             val key = priceKeys.next()
-            val raw = priceObject.opt(key).toString()
-            price[key] = if (raw.contains("₦")) raw else raw.toDoubleOrNull()?.let {
-                String.format(java.util.Locale.US, "₦%,.2f", it)
-            } ?: raw
-        }
-        if (price.isEmpty()) {
-            if (item.optBoolean("free", false) || item.optString("id") == "truthguardfree") price["Plan"] = "Free"
-            else price["Price"] = "View localized price in Plans & Credits"
+            price[key] = priceObject.optString(key)
         }
         val featureArray = item.optJSONArray("features") ?: JSONArray()
         val limitObject = item.optJSONObject("limits") ?: JSONObject()
@@ -513,7 +588,7 @@ private fun parseTruthGuardPlans(body: JSONObject): List<TruthGuardPlan> {
         val limitKeys = limitObject.keys()
         while (limitKeys.hasNext()) {
             val key = limitKeys.next()
-            limits[key] = limitObject.opt(key).toString()
+            limits[key] = limitObject.optString(key)
         }
         TruthGuardPlan(
             id = item.optString("id"),
