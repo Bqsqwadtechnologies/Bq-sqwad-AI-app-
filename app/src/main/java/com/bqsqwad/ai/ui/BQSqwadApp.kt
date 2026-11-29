@@ -2014,7 +2014,6 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
         val targetWorkspace = when (destination) {
             "WEB_SEARCH", "SEARCH" -> Workspace.SEARCH
             "DATA_ANALYST", "DATA_ANALYSIS" -> Workspace.DATA_ANALYSIS
-            "AUDIO_TRANSLATOR", "TRANSLATOR" -> Workspace.AUDIO_TRANSLATOR
             "PERSONAL_INTELLIGENCE", "PERSONAL" -> Workspace.PERSONAL
             "TRUTHGUARD", "TRUTH_GUARD" -> Workspace.TRUTH_GUARD
             "LEARNING", "LEARNING_STUDIO" -> Workspace.LEARNING
@@ -5330,7 +5329,6 @@ private fun featureLongDescription(w: Workspace): String = when (w) {
     Workspace.TRUTH_GUARD -> "Review claims against web sources and separate evidence from unsupported conclusions."
     Workspace.FRONTIER_LAB -> "Explore advanced AI capabilities using the authenticated, credit-controlled AI runtime."
     Workspace.DATA_ANALYSIS -> "Analyze structured information and turn findings into readable reports."
-    Workspace.AUDIO_TRANSLATOR -> "Transcribe voice audio, translate across 12 languages and listen to speech."
     Workspace.CAMERA -> "Use the camera or supported screen-sharing flow for live visual analysis. Android permission indicators and foreground-service controls remain visible during active sessions."
     Workspace.VOICE -> "Have a real-time voice conversation with interruption support. Microphone permission is required."
     Workspace.PERSONAL -> "A personal intelligence workspace for planning, organization, goals and permission-based memory backed by the account."
@@ -5348,7 +5346,6 @@ private fun featureHowItWorks(w: Workspace): String = when (w) {
     Workspace.TRUTH_GUARD -> "TruthGuard can search the web first, then send the evidence to its configured AI capability for claim analysis."
     Workspace.FRONTIER_LAB -> "Frontier Lab combines AI research with relevant web evidence."
     Workspace.DATA_ANALYSIS -> "Data Analysis follows your available plan and credit balance."
-    Workspace.AUDIO_TRANSLATOR -> "Dictate or enter text, select one or more target languages and receive speech-ready translations."
     Workspace.CAMERA -> "Use the camera or supported screen-sharing flow for live visual analysis."
     Workspace.VOICE -> "Start a real-time voice conversation with interruption support and microphone controls."
     Workspace.PERSONAL -> "Workspace requests are routed with the selected capability and account context; memory is loaded or changed only through the account APIs."
@@ -5366,7 +5363,6 @@ private fun featurePermissions(w: Workspace): String = when (w) {
     Workspace.TRUTH_GUARD -> "No special device permission is required for web-based claim checking."
     Workspace.FRONTIER_LAB -> "No special device permission is required unless an enabled experiment explicitly requests one."
     Workspace.DATA_ANALYSIS -> "No special device permission is required for ordinary structured-data analysis."
-    Workspace.AUDIO_TRANSLATOR -> "Microphone permission is used when dictating speech into the translator."
     Workspace.CAMERA -> "Camera permission is required for camera capture. Screen analysis separately uses Android's MediaProjection consent flow."
     Workspace.VOICE -> "Microphone permission is required while live voice is active. Android displays the system microphone indicator during use."
     Workspace.PERSONAL -> "Memory is account-controlled. The user can turn personal memory on or off where exposed by the workspace."
@@ -5384,7 +5380,6 @@ private fun featurePrivacyHeading(w: Workspace): String = when (w) {
     Workspace.TRUTH_GUARD -> "TruthGuard AI"
     Workspace.FRONTIER_LAB -> "Frontier Lab"
     Workspace.DATA_ANALYSIS -> "Data Analysis"
-    Workspace.AUDIO_TRANSLATOR -> "Audio Translator"
     Workspace.CAMERA -> "AI Live Camera"
     Workspace.VOICE -> "Live Voice AI"
     Workspace.PERSONAL -> "Personal Intelligence"
@@ -5622,7 +5617,7 @@ private fun FeatureHub(
         Workspace.CAMERA,
         Workspace.VOICE,
         Workspace.DATA_ANALYSIS,
-        Workspace.AUDIO_TRANSLATOR
+        Workspace.FRONTIER_LAB
     ).filter { visibleWorkspaces.contains(it) }
     val more = visibleWorkspaces.filter { it !in primary }
 
@@ -5636,7 +5631,6 @@ private fun FeatureHub(
         Workspace.CAMERA -> Icons.Default.CameraAlt
         Workspace.VOICE -> Icons.Default.Mic
         Workspace.DATA_ANALYSIS -> Icons.Default.Analytics
-        Workspace.AUDIO_TRANSLATOR -> Icons.Default.Translate
         Workspace.SEARCH -> Icons.Default.Search
         Workspace.FRONTIER_LAB -> Icons.Default.Science
         Workspace.PERSONAL -> Icons.Default.Psychology
@@ -5846,49 +5840,16 @@ private fun WorkspaceScreen(
             )
         }
     ) { p ->
-        Column(
+        Box(
             Modifier
                 .padding(p)
-                .then(if (w == Workspace.CAMERA) Modifier.fillMaxSize() else Modifier.padding(16.dp).fillMaxSize())
+                .fillMaxSize()
         ) {
-            if (w !in setOf(Workspace.CAMERA, Workspace.VOICE, Workspace.CHAT, Workspace.ORGANIZATION_STUDIO)) {
-                val workspaceDescription = when (w) {
-                    Workspace.LEARNING -> "Learn with guided lessons, focused practice, study plans and progress tracking."
-                    Workspace.TRUTH_GUARD -> "Check claims against evidence, review sources and understand confidence before sharing."
-                    Workspace.LIFE -> "Turn real-life decisions into clear options, trade-offs and practical next steps."
-                    Workspace.COMPANION -> "A private, supportive space for conversation, reflection and preferences you control."
-                    Workspace.BUSINESS -> "Build business assistants, organize knowledge and streamline customer-facing work."
-                    Workspace.TASKS -> "Review work assigned to your account, update progress and keep deadlines visible."
-                    Workspace.FRONTIER_LAB -> "Explore emerging ideas, compare evidence and shape research into useful next steps."
-                    Workspace.DATA_ANALYSIS -> "Bring a supported dataset, inspect its structure and turn findings into clear reports."
-                    Workspace.AUDIO_TRANSLATOR -> "Transcribe voice audio, translate across 12 languages and listen to speech."
-                    Workspace.PERSONAL -> "Organize personal goals, priorities and context in one focused intelligence workspace."
-                    Workspace.ORGANIZATION_STUDIO -> "Coordinate organizational work, shared knowledge and team operations."
-                    Workspace.SEARCH -> "Search current information, review source evidence and explore topics more deeply."
-                    else -> "Use the tools in this workspace to move from a question to a practical result."
-                }
-                Surface(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    tonalElevation = 2.dp
-                ) {
-                    Column(
-                        Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("BQ SQWAD AI WORKSPACE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        Text(if (w == Workspace.BUSINESS) "Business AI Workspace" else w.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text(workspaceDescription, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
             when (w) {
                 Workspace.SEARCH -> SearchWorkspace(onOpenSettings = onOpenAppSettings)
                 Workspace.TRUTH_GUARD -> CompleteTruthGuardWorkspace(onOpenPlans = onOpenPlans, onOpenSettings = onOpenAppSettings)
                 Workspace.FRONTIER_LAB -> FrontierLabWorkspace(onOpenPlans = onOpenPlans, onOpenSettings = onOpenAppSettings)
                 Workspace.DATA_ANALYSIS -> DataAnalysisWorkspace()
-                Workspace.AUDIO_TRANSLATOR -> AudioTranslatorScreen()
                 Workspace.CAMERA -> CameraWorkspace(onOpenCredits = onOpenCredits, showDiagnostics = false)
                 Workspace.VOICE -> VoiceWorkspace(onOpenCredits = onOpenCredits, showDiagnostics = false)
                 Workspace.PERSONAL -> PersonalIntelligenceWorkspace()
@@ -5903,7 +5864,6 @@ private fun WorkspaceScreen(
         }
     }
 }
-
 @Composable
 private fun AdvancedFeatureScreen(feature: AppFeature, onBack: () -> Unit, onOpenSettings: () -> Unit) {
     val entry = NativeFeatureRegistry.find(feature.id)
