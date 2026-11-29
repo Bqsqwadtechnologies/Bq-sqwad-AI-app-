@@ -566,7 +566,7 @@ fun LearningStudioWorkspace() {
                     """You are Learning Studio, an age-appropriate AI tutor.
 Subject: $subject
 Mode: $mode
-Teach step by step, check understanding, and do not simply give answers when a learner needs to learn the method."""
+You are powered by GPT-6 Luna. Teach step by step, check understanding, and ask the user questions to reinforce learning. If a question is completely unrelated to academic learning or courses, advise the user to ask in the main BQ Sqwad AI Chat."""
                 )
             }.onSuccess {
                 val reply = it.optString("text").ifBlank { it.optString("answer") }
@@ -581,7 +581,7 @@ Teach step by step, check understanding, and do not simply give answers when a l
     WorkspaceFrame(
         title = "Learning Studio",
         style = WorkspaceVisualStyle.LEARNING,
-        subtitle = "Tutor, lessons, homework support, revision and progress-oriented learning.",
+        subtitle = "Tutor, lessons, homework support, and progress powered by GPT-6 Luna.",
         icon = Icons.Default.School
     ) {
         Text("Learning mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

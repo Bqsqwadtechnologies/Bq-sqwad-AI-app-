@@ -1049,10 +1049,11 @@ class WorkspaceApiClient {
     suspend fun saveCompanionProfile(profile: JSONObject): JSONObject = request("/companion/profile", "PUT", profile)
     suspend fun companionHistory(): JSONObject = request("/companion/history", "GET")
     suspend fun clearCompanionHistory(): JSONObject = request("/companion/history", "DELETE")
-    suspend fun companionChat(message: String, personality: String? = null): JSONObject =
+    suspend fun companionChat(message: String, personality: String? = null, webSearch: Boolean = false): JSONObject =
         request("/companion/chat", payload=JSONObject().apply {
             put("message", message.take(12000))
             if (!personality.isNullOrBlank()) put("personality", personality.take(40))
+            if (webSearch) put("webSearch", true)
         })
     suspend fun companionCheckins(): JSONObject = request("/companion/checkins", "GET")
     suspend fun companionCheckin(prompt: String, personality: String? = null): JSONObject =

@@ -78,6 +78,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     var personality by remember { mutableStateOf("Caring") }
     var mode by remember { mutableStateOf("Chat") }
     var input by remember { mutableStateOf("") }
+    var webSearchEnabled by remember { mutableStateOf(false) }
     val inputBringIntoViewRequester = remember { BringIntoViewRequester() }
     var busy by remember { mutableStateOf(false) }
     var memoryEnabled by remember { mutableStateOf(true) }
@@ -289,7 +290,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
 
         scope.launch {
             runCatching {
-                WorkspaceApiClient().companionChat(trimmed, personality)
+                WorkspaceApiClient().companionChat(trimmed, personality, webSearchEnabled)
             }.onSuccess { reply ->
                 val answer = reply.optString("text").ifBlank { reply.optString("answer") }
                 val isCached = reply.optBoolean("cached", false)
@@ -737,6 +738,29 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                 }
                             }
                         }
+                    }
+
+                    // Web Search Toggle Control
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = webSearchEnabled,
+                            onClick = { webSearchEnabled = !webSearchEnabled },
+                            label = { Text("Live Web Search: ${if (webSearchEnabled) "ON" else "OFF"}") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        )
+                        Text(
+                            text = if (webSearchEnabled) "⚠️ Web search takes extra credits" else "Web search off (no extra search credits)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     // Input & Action controls

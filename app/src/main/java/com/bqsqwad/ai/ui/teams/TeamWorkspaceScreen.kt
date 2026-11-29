@@ -156,7 +156,7 @@ fun TeamWorkspaceScreen(
     var codonPrompt by remember { mutableStateOf("") }
     var codonAction by remember { mutableStateOf("build") }
     var codonLogs by remember { mutableStateOf(listOf(
-        "[BQ Codron] Autonomous Software Engineering Engine Initialized (Powered by BQ Codron Engine).",
+        "[BQ Codron] Autonomous Software Engineering Engine Initialized (Powered by GPT-5.6 Luna).",
         "[BQ Codron] Gradle & Build Runner ('gradools') ready.",
         "[BQ Codron] GitHub / Repository connector status: Connected & verified.",
         "[BQ Codron] Ready to generate full applications, execute test suites, and debug errors."
@@ -975,7 +975,7 @@ fun TeamWorkspaceScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column {
                                         Text("⚡ BQ Codron — Autonomous Engineer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-Text("Powered by BQ Codron Engine", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+Text("Powered by GPT-5.6 Luna (BQ Codron)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("Full-stack builder, Gradle & test runner ('gradools'), and repository sync.", style = MaterialTheme.typography.bodySmall)
                                     }
                                     TextButton(onClick = { showTopupDialog = true }) {
