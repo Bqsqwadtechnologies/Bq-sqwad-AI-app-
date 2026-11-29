@@ -1,21 +1,26 @@
 package com.bqsqwad.ai.ui
 
-import androidx.compose.foundation.layout.*
+import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.bqsqwad.ai.core.SearchSource
 import com.bqsqwad.ai.core.AdminAdvancedClient
+import com.bqsqwad.ai.core.SearchSource
 import com.bqsqwad.ai.core.WorkspaceApiClient
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -301,26 +306,31 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
 }
 
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FrontierLabWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val settingsPrefs = remember { context.getSharedPreferences("bq_sqwad_ui", android.content.Context.MODE_PRIVATE) }
     val webSearchEnabled = remember { settingsPrefs.getBoolean("web_search_enabled", true) }
-    var mode by remember { mutableStateOf("Experiment") }
+    var mode by remember { mutableStateOf("Research Brief") }
     var prompt by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var researchSources by remember { mutableStateOf("") }
     var planName by remember { mutableStateOf("Checking Frontier plan…") }
     var planAccessGranted by remember { mutableStateOf(false) }
     var adminTestMode by remember { mutableStateOf(false) }
     var planLoading by remember { mutableStateOf(true) }
-    var planFeatures by remember { mutableStateOf(emptyList<String>()) }
-    var planPrice by remember { mutableStateOf<String?>(null) }
-    var planTrial by remember { mutableStateOf<String?>(null) }
+    val messages = remember { mutableStateListOf<WorkspaceTurn>() }
+
+    val frontierSuggestions = listOf(
+        "Research brief: AI tutoring market in Africa",
+        "What problems in small-business finance are still unsolved?",
+        "Landscape of AI companion apps and their gaps",
+        "Feasibility of an offline-first AI teacher"
+    )
 
     LaunchedEffect(Unit) {
         planLoading = true
@@ -335,165 +345,220 @@ fun FrontierLabWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: () -> Uni
                     }
                     Triple(catalogTask.await(), entitlementTask.await(), adminTask.await())
                 }
-            } ?: throw IllegalStateException("Plan verification timed out. Please retry.")
-            val (catalog, entitlements, adminAllowed) = coreData
-            adminTestMode = !entitlements.optBoolean("adminPlanTest", false) &&
-                adminAllowed && (withTimeoutOrNull(2_000L) {
-                    runCatching { AdminAdvancedClient().testMode() }.getOrDefault(false)
-                } == true)
-            val plans = catalog.optJSONArray("plans") ?: org.json.JSONArray()
-            val items = entitlements.optJSONArray("items") ?: org.json.JSONArray()
-            val active = (0 until items.length()).mapNotNull { items.optJSONObject(it) }.filter {
-                val id = it.optString("planId")
-                val state = it.optString("state")
-                val expiry = it.optString("expiresAt").ifBlank { it.optString("expiryTimeMillis") }
-                val expiryMillis = expiry.toLongOrNull()
-                    ?: runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(expiry)?.time }.getOrNull()
-                    ?: runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(expiry)?.time }.getOrNull()
-                val notExpired = expiry.isBlank() || expiry == "null" || (expiryMillis != null && expiryMillis > System.currentTimeMillis())
-                id.startsWith("frontier") && state in setOf("active", "grace", "trialing") && notExpired
-            }.maxByOrNull { it.optString("updatedAt").ifBlank { it.optString("startDate") } }
-            planAccessGranted = adminTestMode || active != null
-            val id = if (adminTestMode) "frontierenterprise" else active?.optString("planId").orEmpty()
-            val plan = (0 until plans.length()).mapNotNull { plans.optJSONObject(it) }.firstOrNull { it.optString("id") == id }
-            planName = when {
-                adminTestMode -> "Root Admin Test Mode • Full Access"
-                active == null -> "No active Frontier plan"
-                else -> plan?.optString("name").orEmpty().ifBlank { "Frontier plan" }
             }
-            val price = plan?.optJSONObject("priceNgn")
-            if (price != null && !adminTestMode) {
-                val keys = price.keys()
-                val values = mutableListOf<String>()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    val raw = price.opt(key).toString()
-                    val shown = if (raw.contains("₦")) raw else raw.toDoubleOrNull()?.let {
-                        String.format(java.util.Locale.US, "₦%,.2f", it)
-                    } ?: raw
-                    values += key.replaceFirstChar { it.uppercase() } + ": " + shown
+            if (coreData != null) {
+                val (catalog, entitlements, adminAllowed) = coreData
+                adminTestMode = !entitlements.optBoolean("adminPlanTest", false) &&
+                    adminAllowed && (withTimeoutOrNull(2_000L) {
+                        runCatching { AdminAdvancedClient().testMode() }.getOrDefault(false)
+                    } == true)
+                val plans = catalog.optJSONArray("plans") ?: org.json.JSONArray()
+                val items = entitlements.optJSONArray("items") ?: org.json.JSONArray()
+                val active = (0 until items.length()).mapNotNull { items.optJSONObject(it) }.firstOrNull {
+                    val id = it.optString("planId")
+                    val state = it.optString("state")
+                    id.startsWith("frontier") && state in setOf("active", "grace", "trialing")
                 }
-                planPrice = values.joinToString(" • ")
-            }
-            if (planPrice.isNullOrBlank()) planPrice = if (adminTestMode) "Admin-only testing • no customer purchase" else "View localized price in Plans & Credits"
-            val features = plan?.optJSONArray("features") ?: org.json.JSONArray()
-            planFeatures = if (planAccessGranted) List(features.length()) { features.optString(it) } else emptyList()
-            if (!adminTestMode && plan?.optBoolean("trialEligible", false) == true) {
-                val days = plan?.optInt("trialDays", 0) ?: 0
-                if (days > 0) planTrial = days.toString() + "-day free trial"
+                planAccessGranted = adminTestMode || active != null
+                val id = if (adminTestMode) "frontierenterprise" else active?.optString("planId").orEmpty()
+                val plan = (0 until plans.length()).mapNotNull { plans.optJSONObject(it) }.firstOrNull { it.optString("id") == id }
+                planName = when {
+                    adminTestMode -> "Root Admin Test Mode • Full Access"
+                    active == null -> "Free Explorer Mode"
+                    else -> plan?.optString("name").orEmpty().ifBlank { "Frontier plan" }
+                }
+            } else {
+                planName = "Free Explorer Mode"
             }
         }.onFailure {
-            planAccessGranted = false
-            planName = "Could not verify Frontier plan"
-            error = safeUserFacingIssue(it, "Frontier plan access could not be checked.")
+            planName = "Free Explorer Mode"
         }
         planLoading = false
     }
 
-    fun runExperiment() {
-        val input = prompt.trim()
-        if (busy) { activeJob?.cancel(); return }
+    fun sendPrompt(textToSend: String) {
+        val input = textToSend.trim()
         if (input.isBlank()) return
-        if (!planAccessGranted) {
-            error = "A verified Frontier plan is required before running experiments. Review Frontier plans or use the authorized root-admin test mode."
+        if (busy) {
+            activeJob?.cancel()
+            busy = false
             return
         }
-        if (mode == "Research" && !webSearchEnabled) {
-            error = "Turn on Web Search in Settings before using Frontier research mode."
-            return
-        }
+        messages.add(WorkspaceTurn(user = true, text = input))
+        prompt = ""
         busy = true
         error = null
-        result = null
-        researchSources = ""
+
         activeJob = scope.launch {
             runCatching {
                 val api = WorkspaceApiClient()
-                val evidence = if (mode == "Research") {
-                    val search = api.search(input, false)
-                    researchSources = search.sources.take(8).joinToString("\n") { source ->
-                        source.title + "\n" + source.url + source.snippet?.takeIf { it.isNotBlank() }?.let { "\n" + it } .orEmpty()
-                    }
-                    "Web search summary:\n" + search.answer.orEmpty().ifBlank { "No search summary was returned; review the sources below." } + "\n\nSources:\n" + researchSources
+                val evidence = if (webSearchEnabled) {
+                    val search = runCatching { api.search(input, false) }.getOrNull()
+                    if (search != null && search.sources.isNotEmpty()) {
+                        val sourcesText = search.sources.take(5).joinToString("
+") { s ->
+                            "• " + s.title + (s.snippet?.takeIf { it.isNotBlank() }?.let { ": " + it.take(160) } ?: "")
+                        }
+                        "Web Search Evidence:
+" + search.answer.orEmpty() + "
+
+Sources:
+" + sourcesText
+                    } else ""
                 } else ""
-                api.workspaceAi(
-                    "frontier_lab",
-                    if (evidence.isBlank()) input else input + "\n\nResearch evidence to analyze:\n" + evidence,
-                    """You are BQ Sqwad AI Frontier Lab.
-Mode: $mode
-Explore advanced AI ideas, prototypes, technical reasoning and structured experiments.
-Separate established facts from hypotheses. Treat supplied web evidence critically, distinguish sourced facts from inference, and do not invent citations.
-Do not claim an experiment was executed unless the backend actually executed it."""
-                )
-            }.onSuccess { result = it.optString("text").ifBlank { it.optString("answer") } }
-                .onFailure {
-                    error = if (it is kotlinx.coroutines.CancellationException) null
-                    else safeUserFacingIssue(it, "Frontier Lab could not complete the experiment.")
+
+                val contextQuery = buildString {
+                    append("Mode: ").append(mode).append("
+
+")
+                    if (evidence.isNotBlank()) {
+                        append("Supplied Evidence:
+").append(evidence).append("
+
+")
+                    }
+                    append("Investigation Topic:
+").append(input)
                 }
+
+                val res = api.workspaceAi(
+                    "frontier_lab",
+                    contextQuery,
+                    """You are BQ Frontier Lab, an advanced AI research and innovation workspace.
+Focus mode: $mode.
+Active plan level: $planName.
+Help investigate frontier topics, sourced research briefs, unmet problems, and feasibility analysis.
+Ground answers in factual evidence where available, separate established facts from hypotheses, and give actionable takeaways. Keep formatting clear with structured headings and bullet points."""
+                )
+                val reply = res.optString("text").ifBlank { res.optString("answer", "Analysis completed.") }
+                messages.add(WorkspaceTurn(user = false, text = reply))
+            }.onFailure { t ->
+                if (t !is kotlinx.coroutines.CancellationException) {
+                    error = safeUserFacingIssue(t, "Frontier Lab could not complete the research.")
+                }
+            }
             busy = false
             activeJob = null
         }
     }
 
     WorkspaceFrame(
-        title = "Frontier Lab",
-        subtitle = "Advanced experimentation, technical exploration and structured AI research.",
+        title = "BQ Frontier Lab (Experimental)",
+        subtitle = "Sourced research briefs, innovation exploration and unmet-problem discovery.",
         style = WorkspaceVisualStyle.FRONTIER,
         icon = Icons.Default.Science
     ) {
-        Card(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = when {
-                    adminTestMode -> MaterialTheme.colorScheme.surfaceContainerHigh
-                    planName.contains("Explorer", ignoreCase = true) -> MaterialTheme.colorScheme.primaryContainer
-                    planName.contains("Pro", ignoreCase = true) -> MaterialTheme.colorScheme.secondaryContainer
-                    planName.contains("Enterprise", ignoreCase = true) -> MaterialTheme.colorScheme.tertiaryContainer
-                    else -> MaterialTheme.colorScheme.surfaceContainer
-                }
-            ),
-            shape = MaterialTheme.shapes.extraLarge
+            shape = RoundedCornerShape(20.dp),
+            tonalElevation = 2.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (adminTestMode) "Admin test access" else "Frontier plan access", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(planName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                listOfNotNull(planPrice, planTrial, planFeatures.takeIf { it.isNotEmpty() }?.joinToString(" • "))
-                    .forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BqStatusBadge("EXPERIMENTAL")
+                        Text(planName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    }
+                    OutlinedButton(onClick = onOpenPlans) { Text("View Frontier plans") }
+                }
+                Text(
+                    "Ask for a research brief, competitive landscape, feasibility read, or unmet problems. Depth and evidence scale with your plan.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!webSearchEnabled) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Web Search is off. Turn on in Settings for live web evidence.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = onOpenSettings) { Text("Settings") }
+                    }
+                }
             }
         }
-        if (planLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (!planLoading && !planAccessGranted) {
-            SurfaceCard("Frontier plan required", "Frontier Lab is a paid workspace. Activate Frontier Explorer, Frontier Pro or Frontier Enterprise before running experiments.")
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            OutlinedButton(onClick = onOpenPlans) { Text("View Frontier plans") }
-        }
-        if (mode == "Research" && !webSearchEnabled) {
-            SurfaceCard("Web Search is off", "Turn it on in Settings to attach current sources to Frontier research.")
-            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Open Settings") }
-        }
-        if (mode == "Research" && webSearchEnabled) {
-            SurfaceCard("Research mode", "Runs web search followed by Frontier analysis. Each service uses its configured credit price.")
-        }
-        Text("Experiment mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Experiment", "Prototype", "Research", "Architecture").forEach {
-                FilterChip(selected = mode == it, onClick = { mode = it }, label = { Text(it) })
+
+        Text("Research Mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf("Research Brief", "Unmet Problems", "Feasibility", "Prototype Design")) { item ->
+                FilterChip(selected = mode == item, onClick = { mode = item }, label = { Text(item) })
             }
         }
+
+        if (messages.isEmpty()) {
+            Text("Suggested Research Investigations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            frontierSuggestions.forEach { suggestion ->
+                OutlinedCard(
+                    onClick = { sendPrompt(suggestion) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Explore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(suggestion, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Research Conversation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { messages.clear() }) { Text("Clear") }
+            }
+            messages.forEach { turn ->
+                if (turn.user) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(start = 32.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(turn.text, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(end = 32.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        tonalElevation = 2.dp
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text("Frontier Lab", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                }
+                                IconButton(onClick = {
+                                    clipboard.setText(AnnotatedString(turn.text))
+                                    Toast.makeText(context, "Research brief copied", Toast.LENGTH_SHORT).show()
+                                }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Text(turn.text, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+        }
+
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
         OutlinedTextField(
             value = prompt,
             onValueChange = { prompt = it; error = null },
             modifier = Modifier.fillMaxWidth(),
-            minLines = 5,
-            placeholder = { Text("Describe the AI experiment, prototype or research problem…") }
+            minLines = 3,
+            placeholder = { Text("Describe the question, market, or problem to explore…") }
         )
-        Button(onClick = ::runExperiment, enabled = busy || (planAccessGranted && prompt.isNotBlank()), modifier = Modifier.fillMaxWidth()) {
-            Text(if (busy) "Stop experiment" else "Run in Frontier Lab")
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { sendPrompt(prompt) },
+                enabled = busy || prompt.isNotBlank(),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (busy) "Stop research" else "Investigate")
+            }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        result?.let { SurfaceCard("Lab result", it) }
-        if (researchSources.isNotBlank()) SurfaceCard("Research sources", researchSources)
     }
 }
 
@@ -524,7 +589,7 @@ Teach step by step, check understanding, and do not simply give answers when a l
                 )
             }.onSuccess {
                 val reply = it.optString("text").ifBlank { it.optString("answer") }
-                if (reply.isBlank()) error = "Life Mathis returned an empty response. Please try again."
+                if (reply.isBlank()) error = "Learning Studio returned an empty response. Please try again."
                 else result = reply
             }
                 .onFailure { error = safeUserFacingIssue(it, "Learning Studio could not respond.") }
@@ -565,118 +630,212 @@ Teach step by step, check understanding, and do not simply give answers when a l
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LifeMattersWorkspace(onOpenPlans: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
-    var focus by remember { mutableStateOf("Planning") }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var focus by remember { mutableStateOf("All") }
     var request by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var deepAnalysis by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var accessGranted by remember { mutableStateOf(false) }
-    var activePlanId by remember { mutableStateOf("") }
-    var activePlanName by remember { mutableStateOf("") }
+    var accessGranted by remember { mutableStateOf(true) }
+    var activePlanId by remember { mutableStateOf("lifemathisfree") }
+    var activePlanName by remember { mutableStateOf("Life Mathis Free") }
     var activePlanFeatures by remember { mutableStateOf<List<String>>(emptyList()) }
+    val messages = remember { mutableStateListOf<WorkspaceTurn>() }
 
-    fun runLife() {
-        val input = request.trim()
-        if (busy) { activeJob?.cancel(); return }
-        if (input.isBlank()) return
-        busy = true
-        error = null
-        activeJob = scope.launch {
-            runCatching {
-                WorkspaceApiClient().workspaceAi(
-                    "life_matters",
-                    input,
-                    """You are Life Mathis, a practical personal planning assistant.
-Current verified plan: $activePlanName ($activePlanId).
-Plan features published by the server: ${activePlanFeatures.joinToString("; ")}.
-Focus area: $focus
-Use the plan context to tailor the experience, but never claim an unavailable tool ran. Server-side entitlements and limits remain authoritative. Give realistic, supportive, actionable guidance. Do not claim to be a professional or make high-stakes decisions for the user."""
-                )
-            }.onSuccess { result = it.optString("text") }
-                .onFailure {
-                    error = if (it is kotlinx.coroutines.CancellationException) null
-                    else safeUserFacingIssue(it, "Life Matters could not respond.")
-                }
-            busy = false
-            activeJob = null
-        }
-    }
+    val lifeMattersSuggestions = listOf(
+        "I'm considering switching careers into tech at 34 — how do I evaluate the risk?",
+        "Should I rent or buy a home in this market?",
+        "How do I set boundaries with family without causing conflict?",
+        "I have a business idea and a stable job — when is the right time to transition?",
+        "How do I navigate a difficult relationship decision?",
+        "How can I manage burnout while maintaining high performance?"
+    )
 
     LifeMathisPlanGate(
         onOpenPlans = onOpenPlans,
         onStatus = { error = it },
         onAccessGranted = { accessGranted = it },
-        onPlanDetails = { id, name, features -> activePlanId = id; activePlanName = name; activePlanFeatures = features }
+        onPlanDetails = { id, name, features ->
+            activePlanId = id
+            activePlanName = name
+            activePlanFeatures = features
+        }
     )
 
-    if (!accessGranted) return
+    fun sendMessage(textToSend: String) {
+        val input = textToSend.trim()
+        if (input.isBlank()) return
+        if (busy) {
+            activeJob?.cancel()
+            busy = false
+            return
+        }
+        messages.add(WorkspaceTurn(user = true, text = input))
+        request = ""
+        busy = true
+        error = null
+
+        activeJob = scope.launch {
+            runCatching {
+                val api = WorkspaceApiClient()
+                val promptPayload = buildString {
+                    if (focus != "All") append("Focus Area: ").append(focus).append("
+")
+                    if (deepAnalysis) append("Mode: Deep Life Analysis (explore trade-offs, consequences, values, and long-term impact in depth)
+")
+                    append("
+Question:
+").append(input)
+                }
+
+                val res = api.workspaceAi(
+                    "life_matters",
+                    promptPayload,
+                    """You are AI Life Mathis, an empathetic and practical personal guidance partner.
+Verified Plan: $activePlanName ($activePlanId).
+Deep Analysis: ${if (deepAnalysis) "ON" else "OFF"}.
+Focus Area: $focus.
+Provide grounded, thoughtful, and actionable frameworks for real-life decisions, career crossroads, relationship boundaries, stress management, and long-term goals.
+Balance compassion with clarity: outline real risks, practical trade-offs, and clear next steps.
+Never claim to be a licensed medical, legal, mental health, or financial professional."""
+                )
+                val reply = res.optString("text").ifBlank { res.optString("answer", "Guidance prepared.") }
+                messages.add(WorkspaceTurn(user = false, text = reply))
+            }.onFailure { t ->
+                if (t !is kotlinx.coroutines.CancellationException) {
+                    error = safeUserFacingIssue(t, "Life Mathis could not respond.")
+                }
+            }
+            busy = false
+            activeJob = null
+        }
+    }
 
     WorkspaceFrame(
-        title = "Life Mathis",
+        title = "AI Life Mathis",
         style = WorkspaceVisualStyle.LIFE,
-        subtitle = "Life planning, goals, routines, tasks and grounded personal guidance.",
+        subtitle = "Thoughtful guidance for life decisions, transitions, goals, and personal direction.",
         icon = Icons.Default.FavoriteBorder
     ) {
-        Card(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = when (activePlanId) {
-                    "lifemathisfree" -> MaterialTheme.colorScheme.primaryContainer
-                    "lmstandard" -> MaterialTheme.colorScheme.secondaryContainer
-                    "lmultimate" -> MaterialTheme.colorScheme.tertiaryContainer
-                    "admin-unlimited" -> MaterialTheme.colorScheme.surfaceContainerHigh
-                    else -> MaterialTheme.colorScheme.surfaceContainer
-                }
-            )
+            tonalElevation = 2.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Your Life Mathis workspace", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text(activePlanName.ifBlank { "Checking verified plan…" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("AI Life Mathis", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(activePlanName.ifBlank { "Checking verified plan…" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    BqStatusBadge(if (activePlanId == "admin-unlimited") "ADMIN TEST" else if (activePlanId == "lifemathisfree") "FREE" else "VERIFIED PLAN")
+                    OutlinedButton(onClick = onOpenPlans) { Text("View plans") }
                 }
-                Text("Plan ID: " + activePlanId.ifBlank { "pending" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("Available plan features", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                if (activePlanFeatures.isEmpty()) {
-                    Text("The catalog has not supplied a feature list for this plan yet. Server-side plan checks still apply.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Deep Life Analysis", fontWeight = FontWeight.SemiBold)
+                        Text("Explores consequences, values, and long-term impact in depth.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = deepAnalysis, onCheckedChange = { deepAnalysis = it })
+                }
+            }
+        }
+
+        Text("Focus Area", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf("All", "Career & Work", "Relationships", "Finances", "Mindset & Health", "Life Decisions")) { item ->
+                FilterChip(selected = focus == item, onClick = { focus = item }, label = { Text(item) })
+            }
+        }
+
+        if (messages.isEmpty()) {
+            Text("Common Life Questions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            lifeMattersSuggestions.forEach { suggestion ->
+                OutlinedCard(
+                    onClick = { sendMessage(suggestion) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(suggestion, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Conversation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { messages.clear() }) { Text("Clear") }
+            }
+            messages.forEach { turn ->
+                if (turn.user) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(start = 32.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(turn.text, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
                 } else {
-                    activePlanFeatures.take(6).forEach { feature ->
-                        Text("• " + feature, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(end = 32.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        tonalElevation = 2.dp
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.FavoriteBorder, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text("AI Life Mathis", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                }
+                                IconButton(onClick = {
+                                    clipboard.setText(AnnotatedString(turn.text))
+                                    Toast.makeText(context, "Guidance copied", Toast.LENGTH_SHORT).show()
+                                }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Text(turn.text, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
-                    if (activePlanFeatures.size > 6) Text("+" + (activePlanFeatures.size - 6) + " more plan features", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
-                Text("Choose a Life Mathis plan above to open secure checkout.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Planning", "Goals", "Routines", "Tasks").forEach {
-                FilterChip(selected = focus == it, onClick = { focus = it }, label = { Text(it) })
-            }
-        }
+
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
         OutlinedTextField(
             value = request,
             onValueChange = { request = it; error = null },
             modifier = Modifier.fillMaxWidth(),
-            minLines = 4,
-            placeholder = { Text("What would you like help organizing?") }
+            minLines = 3,
+            placeholder = { Text("Ask about a decision, relationship, career change, or personal challenge…") }
         )
-        Button(onClick = ::runLife, enabled = busy || request.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-            Text(if (busy) "Stop planning" else "Get practical help")
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { sendMessage(request) },
+                enabled = busy || request.isNotBlank(),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (busy) "Stop planning" else "Get practical guidance")
+            }
         }
+
         Text(
-            "Disclaimer: Life Mathis provides AI-generated suggestions for general organization and productivity purposes only. It is not licensed professional, medical, mental health, legal, or financial advice.",
+            "Disclaimer: AI Life Mathis provides thoughtful AI-generated frameworks and perspectives for personal reflection. It does not replace licensed medical, mental health, legal, or financial professionals.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        result?.let { SurfaceCard("Your plan", it) }
     }
 }
 

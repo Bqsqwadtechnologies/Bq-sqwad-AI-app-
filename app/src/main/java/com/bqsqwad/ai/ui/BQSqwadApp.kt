@@ -6270,7 +6270,25 @@ private fun DataAnalysisWorkspace() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(onClick = { picker.launch(arrayOf("text/*", "application/json", "application/csv", "text/csv")) }, enabled = !busy) { Text("Load data") }
+                    if (dataText.isNotBlank()) {
+                        TextButton(onClick = { dataText = ""; fileName = ""; rows = 0; columns = 0; result = ""; streaming = "" }) { Text("Clear") }
+                    }
+                    OutlinedButton(onClick = { picker.launch(arrayOf("text/*", "application/json", "application/csv", "text/csv")) }, enabled = !busy) { Text(if (dataText.isBlank()) "Load data" else "Replace") }
+                }
+                Text("Analysis Templates", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf(
+                        "Summarize trends & key metrics",
+                        "Detect outliers & anomalies",
+                        "Compare columns & find correlations",
+                        "Executive summary report"
+                    )) { template ->
+                        FilterChip(
+                            selected = prompt == template,
+                            onClick = { prompt = template },
+                            label = { Text(template) }
+                        )
+                    }
                 }
                 OutlinedTextField(prompt, { prompt = it }, label = { Text("What should I analyze?") }, placeholder = { Text("Summarize trends, compare columns, find anomalies, or create a report…") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
                 Button(enabled = busy || (dataText.isNotBlank() && prompt.isNotBlank()), onClick = {
