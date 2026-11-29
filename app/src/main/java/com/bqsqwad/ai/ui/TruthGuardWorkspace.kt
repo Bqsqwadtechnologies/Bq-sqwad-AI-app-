@@ -97,33 +97,37 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
         }
     }
 
+    val isAdmin = activePlanId == "admin-unlimited"
+    val isFree = activePlanId == "truthguardfree"
+
     LaunchedEffect(Unit) {
         scope.launch {
             runCatching {
-                val catalog = WorkspaceApiClient.getTruthGuardCatalog()
+                val api = WorkspaceApiClient()
+                val catalog = api.truthGuardCatalog()
                 if (catalog.has("plans")) {
                     plans = parseTruthGuardPlans(catalog)
                 }
                 activePlanId = catalog.optString("activePlanId", "truthguardfree")
             }
             runCatching {
-                val hist = WorkspaceApiClient.getTruthGuardHistory()
-                val list = mutableListOf<JSONObject>()
-                val arr = hist.optJSONArray("history") ?: hist.optJSONArray("items") ?: JSONArray()
-                for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.let { list.add(it) }
-                }
-                history = list
+                val api = WorkspaceApiClient()
+                val hist = api.truthGuardHistory()
+                history = hist
             }
         }
     }
 
     fun verify() {
         if (claim.isBlank()) return
+        if (deepResearch && !proOrHigher) {
+            notice = "Deep Evidence Sweep requires TruthGuard Pro or Team."
+            return
+        }
         busy = true
         notice = null
         scope.launch {
-            val resp = WorkspaceApiClient.checkClaim(claim.trim(), deepResearch)
+            val resp = WorkspaceApiClient().truthGuardCheck(claim.trim(), deepResearch)
             busy = false
             if (resp.optBoolean("success", false) || resp.has("verdict") || resp.has("analysis") || resp.has("headline")) {
                 result = resp
@@ -202,6 +206,8 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
             }
         }
 
+        item { TruthGuardPlanStrip(plans, activePlanId, isAdmin, onOpenPlans) }
+
         // Input Card
         item {
             Card(
@@ -250,7 +256,13 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
                         }
                         Switch(
                             checked = deepResearch,
-                            onCheckedChange = { deepResearch = it },
+                            onCheckedChange = {
+                                if (it && !proOrHigher) {
+                                    notice = "Deep Evidence Sweep requires TruthGuard Pro or Team."
+                                } else {
+                                    deepResearch = it
+                                }
+                            },
                             enabled = proOrHigher
                         )
                     }
@@ -605,4 +617,36 @@ private fun parseTruthGuardPlans(body: JSONObject): List<TruthGuardPlan> {
             playEligible = item.optBoolean("playEligible", false)
         )
     }.filter { it.id.isNotBlank() }
+}
+
+@Composable
+private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: String, isAdmin: Boolean, onOpenPlans: () -> Unit) {
+    if (plans.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("TruthGuard plans", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        plans.forEach { plan ->
+            val active = !isAdmin && plan.id == activePlanId
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(plan.name, fontWeight = FontWeight.SemiBold)
+                            val price = plan.price.entries.joinToString(" • ") { pair ->
+                                pair.key.replaceFirstChar { it.uppercase() } + ": " + pair.value
+                            }
+                            if (price.isNotBlank()) Text(price, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (active) AssistChip(onClick = {}, label = { Text("ACTIVE") })
+                    }
+                    if (plan.features.isNotEmpty()) Text(plan.features.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val limitText = plan.limits.entries.joinToString(" • ") { pair ->
+                        pair.key.replaceFirstChar { it.uppercase() } + ": " + pair.value
+                    }
+                    if (limitText.isNotBlank()) Text(limitText, style = MaterialTheme.typography.labelSmall)
+                    if (plan.trialEligible && plan.trialDays > 0) Text(plan.trialDays.toString() + "-day free trial", style = MaterialTheme.typography.labelMedium)
+                    if (!active && !isAdmin && plan.playEligible) TextButton(onClick = onOpenPlans) { Text("Subscribe to Plan") }
+                }
+            }
+        }
+    }
 }
