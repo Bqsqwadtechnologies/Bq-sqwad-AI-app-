@@ -312,17 +312,9 @@ fun FrontierLabWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: () -> Uni
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val settingsPrefs = remember { context.getSharedPreferences("bq_sqwad_ui", android.content.Context.MODE_PRIVATE) }
-    val webSearchEnabled = remember { settingsPrefs.getBoolean("web_search_enabled", true) }
-    var mode by remember { mutableStateOf("Research Brief") }
     var prompt by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var planName by remember { mutableStateOf("Checking Frontier plan…") }
-    var planAccessGranted by remember { mutableStateOf(false) }
-    var adminTestMode by remember { mutableStateOf(false) }
-    var planLoading by remember { mutableStateOf(true) }
     val messages = remember { mutableStateListOf<WorkspaceTurn>() }
 
     val frontierSuggestions = listOf(
@@ -332,224 +324,223 @@ fun FrontierLabWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: () -> Uni
         "Feasibility of an offline-first AI teacher"
     )
 
-    LaunchedEffect(Unit) {
-        planLoading = true
-        runCatching {
-            val api = WorkspaceApiClient()
-            val coreData = withTimeoutOrNull(8_000L) {
-                coroutineScope {
-                    val catalogTask = async { api.nativeCatalog() }
-                    val entitlementTask = async { api.entitlements() }
-                    val adminTask = async {
-                        runCatching { api.adminAccess().optBoolean("allowed", false) }.getOrDefault(false)
-                    }
-                    Triple(catalogTask.await(), entitlementTask.await(), adminTask.await())
-                }
-            }
-            if (coreData != null) {
-                val (catalog, entitlements, adminAllowed) = coreData
-                adminTestMode = !entitlements.optBoolean("adminPlanTest", false) &&
-                    adminAllowed && (withTimeoutOrNull(2_000L) {
-                        runCatching { AdminAdvancedClient().testMode() }.getOrDefault(false)
-                    } == true)
-                val plans = catalog.optJSONArray("plans") ?: org.json.JSONArray()
-                val items = entitlements.optJSONArray("items") ?: org.json.JSONArray()
-                val active = (0 until items.length()).mapNotNull { items.optJSONObject(it) }.firstOrNull {
-                    val id = it.optString("planId")
-                    val state = it.optString("state")
-                    id.startsWith("frontier") && state in setOf("active", "grace", "trialing")
-                }
-                planAccessGranted = adminTestMode || active != null
-                val id = if (adminTestMode) "frontierenterprise" else active?.optString("planId").orEmpty()
-                val plan = (0 until plans.length()).mapNotNull { plans.optJSONObject(it) }.firstOrNull { it.optString("id") == id }
-                planName = when {
-                    adminTestMode -> "Root Admin Test Mode • Full Access"
-                    active == null -> "Free Explorer Mode"
-                    else -> plan?.optString("name").orEmpty().ifBlank { "Frontier plan" }
-                }
-            } else {
-                planName = "Free Explorer Mode"
-            }
-        }.onFailure {
-            planName = "Free Explorer Mode"
-        }
-        planLoading = false
-    }
-
     fun sendPrompt(textToSend: String) {
         val input = textToSend.trim()
-        if (input.isBlank()) return
-        if (busy) {
-            activeJob?.cancel()
-            busy = false
-            return
-        }
+        if (input.isBlank() || busy) return
         messages.add(WorkspaceTurn(user = true, text = input))
         prompt = ""
         busy = true
         error = null
 
-        activeJob = scope.launch {
+        scope.launch {
             runCatching {
                 val api = WorkspaceApiClient()
-                val evidence = if (webSearchEnabled) {
-                    val search = runCatching { api.search(input, false) }.getOrNull()
-                    if (search != null && search.sources.isNotEmpty()) {
-                        val sourcesText = search.sources.take(5).joinToString("\n") { s ->
-                            "• " + s.title + (s.snippet?.takeIf { it.isNotBlank() }?.let { ": " + it.take(160) } ?: "")
-                        }
-                        "Web Search Evidence:\n" + search.answer.orEmpty() + "\n\nSources:\n" + sourcesText
-                    } else ""
-                } else ""
-
-                val contextQuery = buildString {
-                    append("Mode: ").append(mode).append("\n\n")
-                    if (evidence.isNotBlank()) {
-                        append("Supplied Evidence:\n").append(evidence).append("\n\n")
-                    }
-                    append("Investigation Topic:\n").append(input)
-                }
-
-                val res = api.workspaceAi(
+                api.workspaceAi(
                     "frontier_lab",
-                    contextQuery,
-                    """You are BQ Frontier Lab, an advanced AI research and innovation workspace.
-Focus mode: $mode.
-Active plan level: $planName.
-Help investigate frontier topics, sourced research briefs, unmet problems, and feasibility analysis.
-Ground answers in factual evidence where available, separate established facts from hypotheses, and give actionable takeaways. Keep formatting clear with structured headings and bullet points."""
+                    input,
+                    """You are BQ Frontier Lab, an experimental research and innovation workspace.
+Formulate grounded research briefs, competitive landscapes, feasibility reads, and unsolved problem discovery.
+Structure outputs cleanly with:
+1. Research Hypothesis & Problem Statement
+2. Evidence & Market Landscape (with live citations where possible)
+3. Counter-Evidence, Gaps & Unsolved Challenges
+4. Frontier Verdict & Recommended Next Experiments"""
                 )
-                val reply = res.optString("text").ifBlank { res.optString("answer", "Analysis completed.") }
-                messages.add(WorkspaceTurn(user = false, text = reply))
-            }.onFailure { t ->
-                if (t !is kotlinx.coroutines.CancellationException) {
-                    error = safeUserFacingIssue(t, "Frontier Lab could not complete the research.")
+            }.onSuccess { resp ->
+                val reply = resp.optString("text").ifBlank { resp.optString("answer").ifBlank { resp.optString("summary") } }
+                if (reply.isNotBlank()) {
+                    messages.add(WorkspaceTurn(user = false, text = reply))
+                } else {
+                    error = "Frontier Lab returned an empty research synthesis."
                 }
+            }.onFailure { t ->
+                error = safeUserFacingIssue(t, "Could not complete the research brief.")
             }
             busy = false
-            activeJob = null
         }
     }
 
-    WorkspaceFrame(
-        title = "BQ Frontier Lab (Experimental)",
-        subtitle = "Sourced research briefs, innovation exploration and unmet-problem discovery.",
-        style = WorkspaceVisualStyle.FRONTIER,
-        icon = Icons.Default.Science
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            tonalElevation = 2.dp,
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BqStatusBadge("EXPERIMENTAL")
-                        Text(planName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    }
-                    OutlinedButton(onClick = onOpenPlans) { Text("View Frontier plans") }
-                }
-                Text(
-                    "Ask for a research brief, competitive landscape, feasibility read, or unmet problems. Depth and evidence scale with your plan.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!webSearchEnabled) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Web Search is off. Turn on in Settings for live web evidence.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = onOpenSettings) { Text("Settings") }
-                    }
-                }
-            }
-        }
-
-        Text("Research Mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("Research Brief", "Unmet Problems", "Feasibility", "Prototype Design")) { item ->
-                FilterChip(selected = mode == item, onClick = { mode = item }, label = { Text(item) })
-            }
-        }
-
-        if (messages.isEmpty()) {
-            Text("Suggested Research Investigations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            frontierSuggestions.forEach { suggestion ->
-                OutlinedCard(
-                    onClick = { sendPrompt(suggestion) },
-                    modifier = Modifier.fillMaxWidth()
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        Modifier.padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Explore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(suggestion, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Surface(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Science,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "BQ Frontier Lab",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = "EXPERIMENTAL",
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Sourced research briefs, innovation exploration and unmet-problem discovery.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "What should we investigate?",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Ask for a research brief, competitive landscape, feasibility read, or unsolved problems.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedTextField(
+                        value = prompt,
+                        onValueChange = { prompt = it; error = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 6,
+                        placeholder = { Text("Describe the question, market or problem to explore…") },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Button(
+                        onClick = { sendPrompt(prompt) },
+                        enabled = !busy && prompt.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Formulating Brief…")
+                        } else {
+                            Icon(Icons.Default.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Generate Research Brief")
+                        }
+                    }
+
+                    if (error != null) {
+                        Text(text = error ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Research Conversation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { messages.clear() }) { Text("Clear") }
-            }
-            messages.forEach { turn ->
-                if (turn.user) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(start = 32.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Explore Research Areas", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                frontierSuggestions.forEach { suggestion ->
+                    OutlinedCard(
+                        onClick = { prompt = suggestion },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text(turn.text, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                } else {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(end = 32.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        tonalElevation = 2.dp
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Text("Frontier Lab", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                                }
-                                IconButton(onClick = {
-                                    clipboard.setText(AnnotatedString(turn.text))
-                                    Toast.makeText(context, "Research brief copied", Toast.LENGTH_SHORT).show()
-                                }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp))
-                                }
-                            }
-                            Text(turn.text, style = MaterialTheme.typography.bodyMedium)
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = suggestion, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
             }
         }
 
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-        OutlinedTextField(
-            value = prompt,
-            onValueChange = { prompt = it; error = null },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 3,
-            placeholder = { Text("Describe the question, market, or problem to explore…") }
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { sendPrompt(prompt) },
-                enabled = busy || prompt.isNotBlank(),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(if (busy) "Stop research" else "Investigate")
+        if (messages.isNotEmpty()) {
+            item {
+                Text("Research Activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            items(messages) { msg ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (msg.user) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                        else MaterialTheme.colorScheme.surface
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (msg.user) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (msg.user) "YOUR INQUIRY" else "FRONTIER SYNTHESIS",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (msg.user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                            )
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(msg.text))
+                                    Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(14.dp))
+                            }
+                        }
+                        Text(text = msg.text, style = MaterialTheme.typography.bodyMedium, lineHeight = 22.sp)
+                    }
+                }
             }
         }
     }
 }
+
 
 @Composable
 fun LearningStudioWorkspace() {
@@ -620,6 +611,8 @@ Teach step by step, check understanding, and do not simply give answers when a l
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+
+
 @Composable
 fun LifeMattersWorkspace(onOpenPlans: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
@@ -630,12 +623,9 @@ fun LifeMattersWorkspace(onOpenPlans: () -> Unit = {}) {
     var busy by remember { mutableStateOf(false) }
     var deepAnalysis by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var accessGranted by remember { mutableStateOf(true) }
-    var activePlanId by remember { mutableStateOf("lifemathisfree") }
-    var activePlanName by remember { mutableStateOf("Life Mathis Free") }
-    var activePlanFeatures by remember { mutableStateOf<List<String>>(emptyList()) }
     val messages = remember { mutableStateListOf<WorkspaceTurn>() }
+
+    val categories = listOf("All", "Decisions", "Career", "Relationships", "Finance", "Mindset", "Habits", "Philosophy")
 
     val lifeMattersSuggestions = listOf(
         "I'm considering switching careers into tech at 34 — how do I evaluate the risk?",
@@ -646,183 +636,465 @@ fun LifeMattersWorkspace(onOpenPlans: () -> Unit = {}) {
         "How can I manage burnout while maintaining high performance?"
     )
 
-    LifeMathisPlanGate(
-        onOpenPlans = onOpenPlans,
-        onStatus = { error = it },
-        onAccessGranted = { accessGranted = it },
-        onPlanDetails = { id, name, features ->
-            activePlanId = id
-            activePlanName = name
-            activePlanFeatures = features
-        }
-    )
-
     fun sendMessage(textToSend: String) {
         val input = textToSend.trim()
-        if (input.isBlank()) return
-        if (busy) {
-            activeJob?.cancel()
-            busy = false
-            return
-        }
+        if (input.isBlank() || busy) return
         messages.add(WorkspaceTurn(user = true, text = input))
         request = ""
         busy = true
         error = null
 
-        activeJob = scope.launch {
+        scope.launch {
             runCatching {
                 val api = WorkspaceApiClient()
                 val promptPayload = buildString {
-                    if (focus != "All") append("Focus Area: ").append(focus).append("\n")
-                    if (deepAnalysis) append("Mode: Deep Life Analysis (explore trade-offs, consequences, values, and long-term impact in depth)\n")
-                    append("\nQuestion:\n").append(input)
+                    if (focus != "All") append("Category: ").append(focus).append("\n")
+                    if (deepAnalysis) append("Mode: Deep Life Analysis (explore trade-offs, consequences, values, and long-term impact)\n")
+                    append("\nSituation:\n").append(input)
                 }
 
-                val res = api.workspaceAi(
+                api.workspaceAi(
                     "life_matters",
                     promptPayload,
                     """You are AI Life Mathis, an empathetic and practical personal guidance partner.
-Verified Plan: $activePlanName ($activePlanId).
-Deep Analysis: ${if (deepAnalysis) "ON" else "OFF"}.
-Focus Area: $focus.
-Provide grounded, thoughtful, and actionable frameworks for real-life decisions, career crossroads, relationship boundaries, stress management, and long-term goals.
-Balance compassion with clarity: outline real risks, practical trade-offs, and clear next steps.
-Never claim to be a licensed medical, legal, mental health, or financial professional."""
+Provide thoughtful, grounded guidance formatted cleanly as:
+1. Overview & Perspective
+2. Concrete Options & Paths
+3. Trade-offs, Risks & Blind Spots
+4. Action Steps for Today"""
                 )
-                val reply = res.optString("text").ifBlank { res.optString("answer", "Guidance prepared.") }
-                messages.add(WorkspaceTurn(user = false, text = reply))
-            }.onFailure { t ->
-                if (t !is kotlinx.coroutines.CancellationException) {
-                    error = safeUserFacingIssue(t, "Life Mathis could not respond.")
+            }.onSuccess { resp ->
+                val reply = resp.optString("text").ifBlank { resp.optString("answer") }
+                if (reply.isNotBlank()) {
+                    messages.add(WorkspaceTurn(user = false, text = reply))
+                } else {
+                    error = "Life Mathis returned an empty response. Please try again."
                 }
+            }.onFailure { t ->
+                error = safeUserFacingIssue(t, "Could not reach Life Mathis.")
             }
             busy = false
-            activeJob = null
         }
     }
 
-    WorkspaceFrame(
-        title = "AI Life Mathis",
-        style = WorkspaceVisualStyle.LIFE,
-        subtitle = "Thoughtful guidance for life decisions, transitions, goals, and personal direction.",
-        icon = Icons.Default.FavoriteBorder
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            tonalElevation = 2.dp,
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("AI Life Mathis", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(activePlanName.ifBlank { "Checking verified plan…" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    }
-                    OutlinedButton(onClick = onOpenPlans) { Text("View plans") }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Deep Life Analysis", fontWeight = FontWeight.SemiBold)
-                        Text("Explores consequences, values, and long-term impact in depth.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = deepAnalysis, onCheckedChange = { deepAnalysis = it })
-                }
-            }
-        }
-
-        Text("Focus Area", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("All", "Career & Work", "Relationships", "Finances", "Mindset & Health", "Life Decisions")) { item ->
-                FilterChip(selected = focus == item, onClick = { focus = item }, label = { Text(item) })
-            }
-        }
-
-        if (messages.isEmpty()) {
-            Text("Common Life Questions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            lifeMattersSuggestions.forEach { suggestion ->
-                OutlinedCard(
-                    onClick = { sendMessage(suggestion) },
-                    modifier = Modifier.fillMaxWidth()
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        Modifier.padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(suggestion, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Surface(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Favorite,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Life Matters",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    AssistChip(
+                        onClick = onOpenPlans,
+                        label = { Text("PLUS", fontWeight = FontWeight.Bold, fontSize = 11.sp) },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                            labelColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+                Text(
+                    text = "Clear-headed guidance for real-life decisions, relationships, career, and personal growth.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Category Filter Chips matching website
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(categories) { cat ->
+                    FilterChip(
+                        selected = focus == cat,
+                        onClick = { focus = cat },
+                        label = { Text(cat, fontSize = 12.sp) }
+                    )
+                }
+            }
+        }
+
+        // Question Input Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = request,
+                        onValueChange = { request = it; error = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 6,
+                        placeholder = { Text("What decision, challenge, or situation is on your mind?") },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Deep Analysis", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(
+                            checked = deepAnalysis,
+                            onCheckedChange = { deepAnalysis = it }
+                        )
+                    }
+
+                    Button(
+                        onClick = { sendMessage(request) },
+                        enabled = !busy && request.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Thinking Through Guidance…")
+                        } else {
+                            Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Seek Guidance")
+                        }
+                    }
+
+                    if (error != null) {
+                        Text(text = error ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Conversation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { messages.clear() }) { Text("Clear") }
-            }
-            messages.forEach { turn ->
-                if (turn.user) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(start = 32.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(turn.text, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                } else {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(end = 32.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        tonalElevation = 2.dp
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.FavoriteBorder, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Text("AI Life Mathis", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                                }
-                                IconButton(onClick = {
-                                    clipboard.setText(AnnotatedString(turn.text))
-                                    Toast.makeText(context, "Guidance copied", Toast.LENGTH_SHORT).show()
-                                }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp))
-                                }
+        }
+
+        // Suggestions
+        if (messages.isEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Common Scenarios", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    lifeMattersSuggestions.forEach { suggestion ->
+                        OutlinedCard(
+                            onClick = { request = suggestion },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = suggestion, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                             }
-                            Text(turn.text, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
             }
         }
 
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-        OutlinedTextField(
-            value = request,
-            onValueChange = { request = it; error = null },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 3,
-            placeholder = { Text("Ask about a decision, relationship, career change, or personal challenge…") }
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { sendMessage(request) },
-                enabled = busy || request.isNotBlank(),
-                modifier = Modifier.weight(1f)
+        // Advice Turns with Feedback matching website
+        items(messages) { msg ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (msg.user) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                    else MaterialTheme.colorScheme.surface
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (msg.user) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
             ) {
-                Text(if (busy) "Stop planning" else "Get practical guidance")
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (msg.user) "YOUR SITUATION" else "LIFE MATHIS GUIDANCE",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (msg.user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                        )
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(msg.text))
+                                Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(14.dp))
+                        }
+                    }
+                    Text(text = msg.text, style = MaterialTheme.typography.bodyMedium, lineHeight = 22.sp)
+
+                    // Thumbs Up / Down Feedback
+                    if (!msg.user) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Was this guidance helpful?", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                IconButton(
+                                    onClick = { Toast.makeText(context, "Thank you for the positive feedback!", Toast.LENGTH_SHORT).show() },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Default.ThumbUp, contentDescription = "Helpful", modifier = Modifier.size(14.dp))
+                                }
+                                IconButton(
+                                    onClick = { Toast.makeText(context, "Feedback noted. We will adjust guidance.", Toast.LENGTH_SHORT).show() },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Default.ThumbDown, contentDescription = "Not Helpful", modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun DataAnalysisWorkspace() {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var dataset by remember { mutableStateOf("") }
+    var prompt by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("Summary & Distribution") }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val modes = listOf("Summary & Distribution", "Statistical Insights", "Outlier & Anomaly Detection", "Executive Report")
+
+    fun runAnalysis() {
+        val input = (if (dataset.isNotBlank()) "DATASET:\n$dataset\n\n" else "") + prompt.trim()
+        if (input.isBlank() || busy) return
+        busy = true
+        error = null
+
+        scope.launch {
+            runCatching {
+                val api = WorkspaceApiClient()
+                api.workspaceAi(
+                    "data_analyst",
+                    "Mode: $mode\n$input",
+                    """You are Data Analyst inside BQ Sqwad AI.
+Provide rigorous, structured data analysis, calculations, distributions, anomalies, and insights.
+Structure results with:
+1. Executive Summary & Key Metrics
+2. Statistical Distribution & Breakdown
+3. Outliers & Risk Flags
+4. Actionable Next Steps"""
+                )
+            }.onSuccess { resp ->
+                val reply = resp.optString("text").ifBlank { resp.optString("answer") }
+                if (reply.isNotBlank()) result = reply
+                else error = "Data Analyst returned an empty result."
+            }.onFailure { t ->
+                error = safeUserFacingIssue(t, "Data analysis request failed.")
+            }
+            busy = false
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Analytics,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Data Analyst",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Text(
+                    text = "Structured data analysis, calculations, charts and generated reports.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
-        Text(
-            "Disclaimer: AI Life Mathis provides thoughtful AI-generated frameworks and perspectives for personal reflection. It does not replace licensed medical, mental health, legal, or financial professionals.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        // Analysis Modes
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(modes) { m ->
+                    FilterChip(
+                        selected = mode == m,
+                        onClick = { mode = m },
+                        label = { Text(m, fontSize = 12.sp) }
+                    )
+                }
+            }
+        }
+
+        // Input Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = dataset,
+                        onValueChange = { dataset = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 8,
+                        placeholder = { Text("Paste CSV data, numbers, or tabular text here (optional)…") },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    OutlinedTextField(
+                        value = prompt,
+                        onValueChange = { prompt = it; error = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4,
+                        placeholder = { Text("What specific analysis, calculation or question do you have?") },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Button(
+                        onClick = ::runAnalysis,
+                        enabled = !busy && (dataset.isNotBlank() || prompt.isNotBlank()),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Analyzing Data…")
+                        } else {
+                            Icon(Icons.Default.QueryStats, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Run Analysis")
+                        }
+                    }
+
+                    if (error != null) {
+                        Text(text = error ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        // Output Card
+        result?.let { analysisResult ->
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "ANALYSIS REPORT",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(analysisResult))
+                                    Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(14.dp))
+                            }
+                        }
+                        Text(text = analysisResult, style = MaterialTheme.typography.bodyMedium, lineHeight = 22.sp)
+                    }
+                }
+            }
+        }
     }
 }
+
 
 @Composable
 fun PersonalIntelligenceWorkspace() {
