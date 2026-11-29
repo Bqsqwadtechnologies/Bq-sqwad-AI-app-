@@ -34,7 +34,6 @@ object NativeFeatureRegistry {
         NativeFeatureEntry("ai_companion", "AI Companion", "Companion conversation, memory and check-ins.", Workspace.COMPANION, false, true),
         NativeFeatureEntry("learning_studio", "Learning Studio", "Subjects, tutoring, lessons and revision.", Workspace.LEARNING, false, true),
         NativeFeatureEntry("business_ai", "Business AI", "Business assistants, knowledge, CRM and automation.", Workspace.BUSINESS, false, true),
-        NativeFeatureEntry("audio_translator", "Audio Translator", "Multilingual voice and audio transcription, translation and speech.", Workspace.AUDIO_TRANSLATOR, false, true),
     )
 
     val advanced: List<NativeFeatureEntry> = AdvancedCapabilities.advanced
