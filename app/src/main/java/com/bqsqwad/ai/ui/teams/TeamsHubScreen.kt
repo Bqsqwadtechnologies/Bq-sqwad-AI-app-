@@ -166,10 +166,8 @@ fun TeamsHubScreen(
             }
 
             if (loading) {
-                Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
+            }
                 // Recommended White
                 if (recommended != null && mine.none { it.username == RECOMMENDED }) {
                     Card(
@@ -314,7 +312,7 @@ fun TeamsHubScreen(
                 }
             }
         }
-    }
+    
 
     if (showCreate) {
         AlertDialog(
