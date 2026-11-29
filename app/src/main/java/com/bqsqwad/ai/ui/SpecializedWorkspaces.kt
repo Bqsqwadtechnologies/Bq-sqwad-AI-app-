@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bqsqwad.ai.core.AdminAdvancedClient
 import com.bqsqwad.ai.core.SearchSource
 import com.bqsqwad.ai.core.WorkspaceApiClient
