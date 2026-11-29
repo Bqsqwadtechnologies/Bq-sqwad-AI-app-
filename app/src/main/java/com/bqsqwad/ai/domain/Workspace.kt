@@ -14,6 +14,5 @@ enum class Workspace(val title: String, val description: String) {
     BUSINESS("Business AI", "Agents, knowledge, connections and automation"),
     TASKS("My Tasks", "Assigned work, deadlines and task status"),
     ORGANIZATION_STUDIO("Organization AI — Website", "Open the BQ Sqwad website to access Organization AI and its advanced organization tools"),
-    DATA_ANALYSIS("Data Analyst", "Structured data analysis, calculations, charts and AI-generated reports"),
-    AUDIO_TRANSLATOR("Audio Translator", "Multilingual voice and audio transcription, translation and speech")
+    DATA_ANALYSIS("Data Analyst", "Structured data analysis, calculations, charts and AI-generated reports")
 }
