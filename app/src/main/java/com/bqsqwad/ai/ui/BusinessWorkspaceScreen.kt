@@ -39,13 +39,13 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
     var tab by remember { mutableStateOf("Overview") }
     var data by remember { mutableStateOf(JSONObject()) }
     var storageData by remember { mutableStateOf(JSONObject()) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var extended by remember { mutableStateOf(JSONObject()) }
 
     fun load() {
-        loading = true; error = null
+        error = null
         scope.launch {
             runCatching { api.businessWorkspace() }
                 .onSuccess { result ->
