@@ -14,7 +14,7 @@ android {
     defaultConfig {
         applicationId = "com.bqsqwad.ai.app"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "API_BASE_URL", "\"https://bqsqwadai.com\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://bq-sqwad-ai-app.isaacoshiomole0.workers.dev\"")
         buildConfigField("String", "WEBSITE_BASE_URL", "\"https://bqsqwadai.com\"")
         buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"GOOGLE_PLAY\"")
         minSdk = 24

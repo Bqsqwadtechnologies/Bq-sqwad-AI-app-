@@ -299,7 +299,6 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
     val customerPlanModules = plans.filter { plan ->
         val module = plan.module.lowercase(java.util.Locale.ROOT)
         module !in setOf("learning-capability") &&
-            !module.contains("addon") &&
             !module.contains("capability")
     }
     val creditPackOrder = orderCanonicalCreditPackIds(customerPlanModules.map { it.id })
@@ -307,8 +306,8 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
         .sortedBy { creditPackOrder.indexOf(it.id) }
     val nonCreditCustomerPlans = customerPlanModules.filter { it.module.lowercase(java.util.Locale.ROOT) != "credits" }
     val categorySpecs = listOf(
-        Triple("business", "Business AI", setOf("business")),
-        Triple("learning", "Learning Studio", setOf("learning")),
+        Triple("business", "Business AI", setOf("business", "business-addon", "business-addons")),
+        Triple("learning", "Learning Studio", setOf("learning", "learning-exam-addon")),
         Triple("organization", "Organization Studio", setOf("organization", "organization-studio")),
         Triple("truthguard", "TruthGuard AI", setOf("truthguard")),
         Triple("life-mathis", "Life Mathis", setOf("life-mathis")),
@@ -1169,8 +1168,7 @@ private fun parsePlans(body:JSONObject):List<LivePlan>{
                 compact.contains("ailivem")
             val anyNonCanonicalCreditPlan =
                 Regex("(^| )credits?( |$)").containsMatchIn(searchable) && !canonicalCreditPack
-            val hiddenCustomerAddon = plan.module.equals("business-addon", ignoreCase = true) ||
-                plan.module.equals("learning-exam-addon", ignoreCase = true)
+            val hiddenCustomerAddon = false
             plan.id.isNotBlank() && !hiddenCustomerAddon && !featureSpecificLiveCredit && !anyNonCanonicalCreditPlan &&
                 (!plan.module.equals("credits", ignoreCase = true) || canonicalCreditPack)
         }.sortedWith(compareBy<LivePlan> { it.sortOrder }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })

@@ -219,7 +219,7 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
                                 .background(MaterialTheme.colorScheme.primary, CircleShape)
                         )
                         Text(
-                            text = "Compulsory Live Web Search · GPT-6 Luna Active (Included with Plan)",
+                            text = "Compulsory Live Web Search · BQ-7-Star Active (Included with Plan)",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary

@@ -226,7 +226,7 @@ export async function companionChat(env,user,b,charge,commit,reverse){
         console.warn("Companion live web search error:", searchErr?.message || searchErr);
       }
     }
-    const z=await runProvider(env,{primaryProviderId:"openai",primaryModelId:"gpt-6-luna",fallbackProviderIds:[]},{message:m + (searchEvidence ? searchEvidence : ""),system:["You are Goodshina, the named AI companion inside BQ SQWAD AI. You are powered by BQ SQWAD AI (GPT-6 Luna).",workspaceScopeSystemPrompt("companion"),"Be warm, supportive, respectful and concise.","Do not claim to be human or a real-world person.","Respect the user's boundaries and do not pressure them.","Personality: "+personality,memory?"Conversation memory:\n"+memory:""].filter(Boolean).join("\n")});
+    const z=await runProvider(env,{primaryProviderId:"openai",primaryModelId:"gpt-6-luna",fallbackProviderIds:[]},{message:m + (searchEvidence ? searchEvidence : ""),system:["You are Goodshina, the named AI companion inside BQ SQWAD AI. You are powered by BQ SQWAD AI.",workspaceScopeSystemPrompt("companion"),"Be warm, supportive, respectful and concise.","Do not claim to be human or a real-world person.","Respect the user's boundaries and do not pressure them.","Personality: "+personality,memory?"Conversation memory:\n"+memory:""].filter(Boolean).join("\n")});
     const replyText=String(z.text||"").trim();if(!replyText)throw new Error("Goodshina returned an empty response.");
     if(settings.saveHistory!==false){
       await firestoreCreate("companionMessages/"+crypto.randomUUID(),{uid:user.uid,role:"user",text:m,createdAt:new Date()});
