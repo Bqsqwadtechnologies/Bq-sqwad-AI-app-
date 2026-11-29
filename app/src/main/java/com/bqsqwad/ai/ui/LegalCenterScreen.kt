@@ -152,7 +152,6 @@ private fun featurePrivacyHeading(w: Workspace): String = when (w) {
     Workspace.TRUTH_GUARD -> "TruthGuard AI"
     Workspace.FRONTIER_LAB -> "Frontier Lab"
     Workspace.DATA_ANALYSIS -> "Data Analyst"
-    Workspace.AUDIO_TRANSLATOR -> "Audio Translator"
 }
 
 private fun featurePrivacyDetail(w: Workspace): String = when (w) {
@@ -170,7 +169,6 @@ private fun featurePrivacyDetail(w: Workspace): String = when (w) {
     Workspace.FRONTIER_LAB -> "Frontier Lab requests and experiment data are processed for advanced AI experimentation and research workflows."
     Workspace.DATA_ANALYSIS -> "Data-analysis inputs and generated reports are processed to provide calculations, structured analysis and visualizations."
     Workspace.TASKS -> "Task titles, descriptions, assignments and status changes are processed to show work assigned to your authenticated account."
-    Workspace.AUDIO_TRANSLATOR -> "Voice dictation, audio clips and text translation requests are processed to provide transcription and multilingual translations."
 }
 
 @Composable
