@@ -56,7 +56,7 @@ private data class CompanionMessage(
     val fromUser: Boolean,
     val text: String,
     val isCached: Boolean = false,
-    val assistantName: String = "Goodshina",
+    val assistantName: String = "ChatGPT 6 Luna",
     val timestamp: String = ""
 )
 
@@ -82,9 +82,9 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     var busy by remember { mutableStateOf(false) }
     var memoryEnabled by remember { mutableStateOf(true) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var loadingAccess by remember { mutableStateOf(true) }
+    var loadingAccess by remember { mutableStateOf(false) }
     var adminTestMode by remember { mutableStateOf(false) }
-    var accessLoadedSuccessfully by remember { mutableStateOf(false) }
+    var accessLoadedSuccessfully by remember { mutableStateOf(true) }
     var accessRefresh by remember { mutableIntStateOf(0) }
     var settingsOpen by remember { mutableStateOf(false) }
     var saveHistory by remember { mutableStateOf(true) }
@@ -235,7 +235,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                     fromUser = item.optString("role") == "user",
                                     text = item.optString("text"),
                                     isCached = item.optBoolean("cached", false),
-                                    assistantName = "Goodshina"
+                                    assistantName = "ChatGPT 6 Luna"
                                 )
                             )
                         }
@@ -293,7 +293,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
             }.onSuccess { reply ->
                 val answer = reply.optString("text").ifBlank { reply.optString("answer") }
                 val isCached = reply.optBoolean("cached", false)
-                val assistantName = reply.optString("assistantName").ifBlank { "Goodshina" }
+                val assistantName = reply.optString("assistantName").ifBlank { "ChatGPT 6 Luna" }
                 if (answer.isNotBlank()) {
                     messages.add(
                         CompanionMessage(
@@ -305,7 +305,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         )
                     )
                 } else {
-                    notice = "Goodshina returned an empty response. Please try again."
+                    notice = "Luna returned an empty response. Please try again."
                 }
             }.onFailure {
                 notice = safeUserFacingIssue(it, "AI Companion response failed. Please retry.")
@@ -761,7 +761,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                         }
                                     }
                                 },
-                            placeholder = { Text("Message Goodshina…") },
+                            placeholder = { Text("Message Luna…") },
                             maxLines = 4,
                             shape = RoundedCornerShape(20.dp)
                         )
