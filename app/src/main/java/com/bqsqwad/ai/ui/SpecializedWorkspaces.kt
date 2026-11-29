@@ -395,30 +395,19 @@ fun FrontierLabWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: () -> Uni
                 val evidence = if (webSearchEnabled) {
                     val search = runCatching { api.search(input, false) }.getOrNull()
                     if (search != null && search.sources.isNotEmpty()) {
-                        val sourcesText = search.sources.take(5).joinToString("
-") { s ->
+                        val sourcesText = search.sources.take(5).joinToString("\n") { s ->
                             "• " + s.title + (s.snippet?.takeIf { it.isNotBlank() }?.let { ": " + it.take(160) } ?: "")
                         }
-                        "Web Search Evidence:
-" + search.answer.orEmpty() + "
-
-Sources:
-" + sourcesText
+                        "Web Search Evidence:\n" + search.answer.orEmpty() + "\n\nSources:\n" + sourcesText
                     } else ""
                 } else ""
 
                 val contextQuery = buildString {
-                    append("Mode: ").append(mode).append("
-
-")
+                    append("Mode: ").append(mode).append("\n\n")
                     if (evidence.isNotBlank()) {
-                        append("Supplied Evidence:
-").append(evidence).append("
-
-")
+                        append("Supplied Evidence:\n").append(evidence).append("\n\n")
                     }
-                    append("Investigation Topic:
-").append(input)
+                    append("Investigation Topic:\n").append(input)
                 }
 
                 val res = api.workspaceAi(
@@ -685,13 +674,9 @@ fun LifeMattersWorkspace(onOpenPlans: () -> Unit = {}) {
             runCatching {
                 val api = WorkspaceApiClient()
                 val promptPayload = buildString {
-                    if (focus != "All") append("Focus Area: ").append(focus).append("
-")
-                    if (deepAnalysis) append("Mode: Deep Life Analysis (explore trade-offs, consequences, values, and long-term impact in depth)
-")
-                    append("
-Question:
-").append(input)
+                    if (focus != "All") append("Focus Area: ").append(focus).append("\n")
+                    if (deepAnalysis) append("Mode: Deep Life Analysis (explore trade-offs, consequences, values, and long-term impact in depth)\n")
+                    append("\nQuestion:\n").append(input)
                 }
 
                 val res = api.workspaceAi(
