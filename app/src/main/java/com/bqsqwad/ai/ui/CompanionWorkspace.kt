@@ -92,6 +92,14 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     var notifications by remember { mutableStateOf(true) }
     var safeMode by remember { mutableStateOf(true) }
     var isExpiring by remember { mutableStateOf(false) }
+
+
+    var currentPlan by remember { mutableStateOf<CompanionPlan?>(null) }
+    var catalogPlans by remember { mutableStateOf<List<CompanionPlan>>(emptyList()) }
+    var isRedirectedNoPlan by remember { mutableStateOf(false) }
+    var cloudSyncStatus by remember { mutableStateOf("Synced with BQ SQWAD AI Cloud") }
+
+    val messages = remember { mutableStateListOf<CompanionMessage>() }
     val currentUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
     var lastObservedUid by remember { mutableStateOf(currentUid) }
     LaunchedEffect(currentUid) {
@@ -101,13 +109,6 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
             accessRefresh++
         }
     }
-
-    var currentPlan by remember { mutableStateOf<CompanionPlan?>(null) }
-    var catalogPlans by remember { mutableStateOf<List<CompanionPlan>>(emptyList()) }
-    var isRedirectedNoPlan by remember { mutableStateOf(false) }
-    var cloudSyncStatus by remember { mutableStateOf("Synced with BQ SQWAD AI Cloud") }
-
-    val messages = remember { mutableStateListOf<CompanionMessage>() }
 
     val timeFormatter = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 

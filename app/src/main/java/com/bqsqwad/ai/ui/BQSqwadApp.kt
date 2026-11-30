@@ -1463,7 +1463,8 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text("BQ Sqwad AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text("The AI That Grows With You", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    val drawerBirth = remember(currentUser?.uid) { BqLifecycleNotifications.birthTimestamp(context) }
+                                    val currentDrawerUid = FirebaseAuth.getInstance().currentUser?.uid
+                                    val drawerBirth = remember(currentDrawerUid) { BqLifecycleNotifications.birthTimestamp(context) }
                                     val drawerAge = remember(drawerBirth) {
                                         if (drawerBirth <= 0L) "1 day old"
                                         else {
