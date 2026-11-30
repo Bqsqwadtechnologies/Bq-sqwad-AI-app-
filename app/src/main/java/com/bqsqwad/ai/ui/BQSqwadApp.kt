@@ -1463,7 +1463,31 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text("BQ Sqwad AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text("The AI That Grows With You", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    Text("Your workspace", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    val drawerBirth = remember(currentUser?.uid) { BqLifecycleNotifications.birthTimestamp(context) }
+                                    val drawerAge = remember(drawerBirth) {
+                                        if (drawerBirth <= 0L) "1 day old"
+                                        else {
+                                            val days = java.util.concurrent.TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - drawerBirth).coerceAtLeast(0L)) + 1
+                                            when {
+                                                days < 31L -> "$days day" + (if (days == 1L) "" else "s") + " old"
+                                                days < 365L -> "${days / 30} month" + (if (days / 30 == 1L) "" else "s") + " old"
+                                                else -> "${days / 365} year" + (if (days / 365 == 1L) "" else "s") + " old"
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text("🎂", style = MaterialTheme.typography.labelSmall)
+                                            Text("AI Age: " + drawerAge, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -8524,6 +8548,22 @@ private fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onOpenSign
                                 Text("Your account", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                                 Text(FirebaseAuth.getInstance().currentUser?.email ?: "Not signed in", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(if (FirebaseAuth.getInstance().currentUser == null) "Sign in to see your AI’s age" else if (aiBirthTimestamp > 0L) "Your AI was born on " + java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault()).format(java.util.Date(aiBirthTimestamp)) else "AI age unavailable", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                if (FirebaseAuth.getInstance().currentUser != null && aiBirthTimestamp > 0L) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text("🎂", style = MaterialTheme.typography.labelSmall)
+                                            Text("Live AI Age: " + aiAgeLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                }
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

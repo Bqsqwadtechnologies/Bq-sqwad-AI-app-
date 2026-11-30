@@ -518,6 +518,8 @@ class PlayBillingClient(
                 val payload = JSONObject()
                     .put("purchaseToken", purchase.purchaseToken)
                     .put("productId", products.first())
+                    .put("orderId", purchase.orderId ?: "")
+                    .put("packageName", activity.packageName)
                     .put("purchaseTime", purchase.purchaseTime)
                     // Do not claim a base plan from the client during verification.
                     // Google Play's purchase token is authoritative; the backend reads
