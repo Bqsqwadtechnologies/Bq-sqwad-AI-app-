@@ -16,65 +16,112 @@ service cloud.firestore {
          request.auth.token.role == 'super_admin');
     }
 
-    // Business AI vault content and its searchable metadata are server-only.
+    // Server-only security vaults and provider credentials — strictly blocked from direct client access
     match /vault/{allPaths=**} {
       allow read, write: if false;
     }
     match /vaultIndex/{allPaths=**} {
       allow read, write: if false;
     }
-
     match /adminProviderSecrets/{id} {
       allow read, write: if false;
     }
-
     match /adminProviderRoutes/{id} {
       allow read, write: if false;
     }
-
-    match /webSearchPricing/{id} {
-      allow read: if signedIn();
-      allow write: if false;
-    }
-
     match /adminAdvancedOptions/{id} {
       allow read, write: if false;
     }
-
     match /adminConfigAudit/{id} {
       allow read, write: if false;
     }
+    match /welcomeCreditGrants/{id} {
+      allow read, write: if false;
+    }
+    match /creditTransactions/{id} {
+      allow read, write: if false;
+    }
+    match /usageDaily/{allPaths=**} {
+      allow read, write: if false;
+    }
+    match /notificationTokens/{id} {
+      allow read, write: if false;
+    }
+    match /adminBroadcasts/{id} {
+      allow read, write: if false;
+    }
 
+    // Public / Signed-in Read-Only Metadata
+    match /announcements/{id} {
+      allow read: if resource.data.active == true;
+      allow write: if false;
+    }
     match /plans/{id} {
       allow read: if signedIn();
       allow write: if false;
     }
-
-    match /paymentTransactions/{id} {
-      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    match /webSearchPricing/{id} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /presence/{uid} {
+      allow read: if signedIn();
       allow write: if false;
     }
 
+    // Account & Entitlement Rules (owner-scoped reads; server-only writes)
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
     match /entitlements/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
-
     match /entitlements/{uid}/plans/{planId} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
-
     match /userConsents/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
-
+    match /paymentTransactions/{id} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
     match /creditLedger/{id} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
       allow write: if false;
     }
+    match /notifications/{uid}/items/{id} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+    match /notificationPreferences/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
 
+    // Workspace & Companion Rules (owner/member-scoped; writes via server)
+    match /companionProfiles/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+    match /companionMessages/{id} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+    match /businessVoices/{id} {
+      allow read: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow write: if false;
+    }
+    match /businessWorkspaces/{id} {
+      allow read: if signedIn() && (resource.data.ownerUid == request.auth.uid || (resource.data.memberUids != null && request.auth.uid in resource.data.memberUids));
+      allow write: if false;
+    }
+
+    // Fail closed on everything else
     match /{document=**} {
       allow read, write: if false;
     }

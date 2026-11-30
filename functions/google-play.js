@@ -44,6 +44,7 @@ async function accessToken() {
 
 function billingPeriodFromBasePlan(basePlanId) {
   const value = String(basePlanId || "").toLowerCase();
+  if (value.includes("week") || value.includes("weak")) return "weekly";
   return value.includes("year") ? "yearly" : value.includes("term") ? "term" : "monthly";
 }
 
@@ -144,8 +145,11 @@ export async function verifyPlayPurchase({ uid, productId, purchaseToken, obfusc
     : false;
   const verifiedBasePlanId = String(lineItem.offerDetails?.basePlanId || requestedMapping.basePlanId || "");
   const verifiedOfferId = String(lineItem.offerDetails?.offerId || requestedOfferId || "");
-  const mapping = productMappings.find(p => String(p.basePlanId || "") === verifiedBasePlanId) || requestedMapping;
-  if (requestedBasePlanId && verifiedBasePlanId && String(requestedBasePlanId) !== verifiedBasePlanId) {
+  const normalizeBasePlan = (id) => String(id || "").toLowerCase() === "weakly" ? "weekly" : String(id || "");
+  const normVerifiedBasePlan = normalizeBasePlan(verifiedBasePlanId);
+  const normRequestedBasePlan = normalizeBasePlan(requestedBasePlanId);
+  const mapping = productMappings.find(p => normalizeBasePlan(p.basePlanId) === normVerifiedBasePlan) || requestedMapping;
+  if (normRequestedBasePlan && normVerifiedBasePlan && normRequestedBasePlan !== normVerifiedBasePlan) {
     throw new Error("play_base_plan_mismatch");
   }
   const valid = mapping.productType === "subs"

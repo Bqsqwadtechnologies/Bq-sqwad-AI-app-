@@ -2103,23 +2103,18 @@ export function isPublicCatalogPlan(x) {
 }
 
 const isWeeklyId = (v) => /^(weekly|weakly)$/i.test(String(v || ""));
-const isWeeklyPlayProduct = (p) =>
-  isWeeklyId(p?.billingPeriod) || /week|weak/i.test(String(p?.basePlanId || ""));
-function stripWeeklyFromCatalog(catalog) {
+const normalizeWeeklyId = (v) => String(v || "").toLowerCase() === "weakly" ? "weekly" : String(v || "");
+function normalizeWeeklyInCatalog(catalog) {
   if (!catalog || typeof catalog !== "object" || !catalog.sections) return catalog;
   const sections = {};
   for (const [key, rows] of Object.entries(catalog.sections)) {
     sections[key] = Array.isArray(rows) ? rows.map(row => {
       if (!row || typeof row !== "object") return row;
-      const price = { ...(row.price || {}) }; delete price.weekly;
+      const basePlans = (row.basePlans || []).map(normalizeWeeklyId);
       const basePlanBillingPeriods = Object.fromEntries(
-        Object.entries(row.basePlanBillingPeriods || {}).filter(([k, v]) => !isWeeklyId(k) && !isWeeklyId(v)));
-      return {
-        ...row,
-        billingPeriods: (row.billingPeriods || []).filter(p => !isWeeklyId(p)),
-        basePlans: (row.basePlans || []).filter(p => !isWeeklyId(p)),
-        basePlanBillingPeriods, price
-      };
+        Object.entries(row.basePlanBillingPeriods || {}).map(([k, v]) => [normalizeWeeklyId(k), normalizeWeeklyId(v)])
+      );
+      return { ...row, basePlans, basePlanBillingPeriods };
     }) : rows;
   }
   return { ...catalog, sections };
@@ -2194,7 +2189,7 @@ async function nativeCatalog(forceFresh = false) {
   const visiblePlanIds = new Set(publicPlans.map(p => p.id));
   const configuredProducts = Array.isArray(playCatalogConfig?.products) ? playCatalogConfig.products : [];
   const configuredPlanKeys = new Set(configuredProducts.map(p => String(p.planId || "") + "|" + String(p.basePlanId || "")));
-  const storedCatalog = stripWeeklyFromCatalog(planCatalog?.catalog);
+  const storedCatalog = normalizeWeeklyInCatalog(planCatalog?.catalog);
   const hasStoredPlans = Object.values(storedCatalog?.sections || {}).some(rows => Array.isArray(rows) && rows.length > 0);
   const planMappings = canonicalPlayMappings(hasStoredPlans ? storedCatalog : COMMERCIAL_CATALOG);
   const mergedProducts = [
@@ -2212,7 +2207,7 @@ async function nativeCatalog(forceFresh = false) {
     consumable: p.consumable === true,
     billingPeriod: p.billingPeriod ? String(p.billingPeriod) : null,
     priceUsd: p.priceUsd == null ? null : Number(p.priceUsd)
-  })).filter(p => p.enabled && p.productId && visiblePlanIds.has(p.planId) && /^[a-z0-9-]+$/.test(p.productId) && (p.productType === "subs" || p.productType === "inapp") && !isWeeklyPlayProduct(p));
+  })).filter(p => p.enabled && p.productId && visiblePlanIds.has(p.planId) && /^[a-z0-9-]+$/.test(p.productId) && (p.productType === "subs" || p.productType === "inapp") );
   const featureRows = features.map(x => ({
     id: String(x.__name || "").split("/").pop(),
     name: String(x.name || x.title || String(x.__name || "").split("/").pop()),
@@ -6184,6 +6179,62 @@ export default {
       if (url.pathname === "/business/enterprise" && request.method === "GET") { const u=await verifyFirebaseUser(request),w=await businessWorkspace(u.uid,{workspaceId:url.searchParams.get("workspaceId")}); await requireBusinessFeature(u.uid,w.workspaceId,"enterprise"); return json(await enterpriseConfig(u.uid,w.workspaceId)); }
       if (url.pathname === "/business/enterprise" && request.method === "PATCH") { const u=await verifyFirebaseUser(request),b=await readBody(request),w=await businessWorkspace(u.uid,{workspaceId:b.workspaceId}); await requireBusinessRole(u.uid,w.workspaceId,"admin"); const access=await requireBusinessFeature(u.uid,w.workspaceId,"enterprise"); const config=b.config||b,whiteLabel=config.whiteLabel||{}; if(!["bizenterprise","businessenterprise"].includes(access.plan.id)&&(whiteLabel.enabled===true||String(whiteLabel.customDomain||"").trim()||String(whiteLabel.logoUrl||"").trim()))throw new Error("business_feature_locked:white_label"); return json(await enterpriseUpdate(u.uid,w.workspaceId,config)); }
       if (url.pathname === "/business/workspace" && request.method === "GET") { const u=await verifyFirebaseUser(request); return json(await businessWorkspace(u.uid,{workspaceId:url.searchParams.get("workspaceId")})); }
+            if (url.pathname === "/business/brand-voices" && request.method === "GET") {
+        const u = await verifyFirebaseUser(request);
+        const rows = await firestoreQuery("businessVoices", {
+          filters: [{ field: { fieldPath: "ownerUid" }, op: "EQUAL", value: { stringValue: u.uid } }],
+          limit: 50,
+        }).catch(() => []);
+        return json({
+          voices: rows.map(r => ({
+            id: String(r.id || ""),
+            ownerUid: String(r.ownerUid || u.uid),
+            name: String(r.name || "Brand voice"),
+            status: ["pending", "ready", "failed"].includes(r.status) ? r.status : "pending",
+            language: String(r.language || "en"),
+            consentConfirmed: true,
+            consentName: String(r.consentName || ""),
+            createdAt: String(r.createdAt || new Date().toISOString()),
+            note: String(r.note || ""),
+          })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+        });
+      }
+      if (url.pathname === "/business/brand-voices" && request.method === "POST") {
+        const u = await verifyFirebaseUser(request);
+        const b = await readBody(request);
+        if (!b.consentConfirmed || String(b.consentName || "").trim().length < 2) {
+          throw new Error("You must confirm you own the rights to this voice sample and name the person who consented.");
+        }
+        const name = String(b.name || "").trim().slice(0, 60);
+        if (name.length < 2) throw new Error("Voice name must be at least 2 characters.");
+        const sampleBase64 = String(b.sampleBase64 || "");
+        if (sampleBase64.length < 100) throw new Error("Audio sample data required.");
+        const id = crypto.randomUUID();
+        const createdAt = new Date().toISOString();
+        const voiceRecord = {
+          id,
+          ownerUid: u.uid,
+          name,
+          status: "pending",
+          language: String(b.language || "en").slice(0, 10),
+          consentConfirmed: true,
+          consentName: String(b.consentName || "").trim().slice(0, 120),
+          createdAt,
+          note: "Waiting for a voice provider to be connected by an administrator.",
+        };
+        await firestoreCreate("businessVoices/" + id, voiceRecord);
+        return json({ ok: true, voice: voiceRecord });
+      }
+      if (url.pathname.startsWith("/business/brand-voices/") && request.method === "DELETE") {
+        const u = await verifyFirebaseUser(request);
+        const id = decodeURIComponent(url.pathname.slice("/business/brand-voices/".length));
+        const existing = await firestoreGet("businessVoices/" + id).catch(() => null);
+        if (existing && existing.ownerUid && existing.ownerUid !== u.uid) {
+          throw new Error("business_permission_denied");
+        }
+        await firestoreDelete("businessVoices/" + id);
+        return json({ ok: true, id });
+      }
       if (url.pathname === "/business/storage" && request.method === "GET") {
         const u = await verifyFirebaseUser(request);
         const workspace = await businessWorkspace(u.uid, { workspaceId: url.searchParams.get("workspaceId") || undefined });

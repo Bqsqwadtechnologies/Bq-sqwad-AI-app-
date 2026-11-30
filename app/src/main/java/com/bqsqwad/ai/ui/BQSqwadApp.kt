@@ -5849,7 +5849,7 @@ private fun WorkspaceScreen(
                 title = { Text(if (w == Workspace.BUSINESS) "Business AI" else w.title) },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, "Back") } },
                 actions = {
-                    if (w != Workspace.ORGANIZATION_STUDIO) {
+                    if (true) {
                         IconButton(onClick = onLearnMore) {
                             Icon(Icons.Default.Info, contentDescription = "Learn more about ${w.title}")
                         }
@@ -5882,7 +5882,7 @@ private fun WorkspaceScreen(
                 Workspace.LEARNING -> CompleteLearningStudioWorkspace(onOpenPlans = onOpenPlans, onOpenMainChat = onOpenMainChat)
                 Workspace.BUSINESS -> BusinessWorkspaceScreen(onOpenPlans = onOpenPlans)
                 Workspace.TASKS -> MyTasksWorkspace(onOpenPlans = onOpenPlans)
-                Workspace.ORGANIZATION_STUDIO -> OrganizationStudioWebsiteNotice()
+                Workspace.ORGANIZATION_STUDIO -> OrganizationStudioWorkspace()
                 Workspace.CHAT -> AiTaskWorkspace("Main Chat", "General AI conversation.")
             }
         }

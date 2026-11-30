@@ -227,9 +227,11 @@ export async function verifyPlayPurchase(env, firestore, input) {
 
   let mapping = initialMapping;
   if (initialMapping.productType === "subs") {
+    const normalizeBasePlan = (id) => String(id || "").toLowerCase() === "weakly" ? "weekly" : String(id || "");
     const resolvedBasePlanId = actualBasePlanId || String(requestedBasePlanId || "");
     if (resolvedBasePlanId) {
-      const exact = mappings.find(p => String(p.basePlanId || "") === resolvedBasePlanId);
+      const normResolved = normalizeBasePlan(resolvedBasePlanId);
+      const exact = mappings.find(p => normalizeBasePlan(p.basePlanId) === normResolved);
       if (exact) mapping = exact;
       else throw new Error("play_base_plan_mismatch");
     } else if (new Set(mappings.map(p => String(p.planId || ""))).size > 1) {

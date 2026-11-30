@@ -86,6 +86,7 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
         if ("assistant" in enabledGroups) {
             add("Plan Builder")
             add("Assistants")
+            add("Brand Voice")
         }
         if ("knowledge" in enabledGroups) {
             add("Knowledge")
@@ -650,6 +651,9 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
             }
             "Enterprise" -> {
                 BusinessEnterprisePanel(api, data.optString("workspaceId"), { error = it })
+            }
+            "Brand Voice" -> {
+                BrandVoiceSection(api = api, onError = { error = it })
             }
             "Docs" -> {
                 val clipboardManager = LocalClipboardManager.current
@@ -1557,6 +1561,228 @@ private fun BusinessPlanGateView(
                         colors = if (plan.popular) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors()
                     ) {
                         Text("Select ${plan.name}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun BrandVoiceSection(
+    api: WorkspaceApiClient,
+    onError: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var voices by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var voiceName by remember { mutableStateOf("") }
+    var consentName by remember { mutableStateOf("") }
+    var consentConfirmed by remember { mutableStateOf(false) }
+    var sampleBase64 by remember { mutableStateOf("") }
+    var sampleFileName by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+
+    fun load() {
+        loading = true
+        scope.launch {
+            runCatching { api.listBrandVoices() }
+                .onSuccess { res ->
+                    val arr = res.optJSONArray("voices") ?: JSONArray()
+                    voices = List(arr.length()) { arr.getJSONObject(it) }
+                }
+                .onFailure { onError(safeUserFacingIssue(it, "Could not load brand voices.")) }
+            loading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    val audioLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val bytes = stream.readBytes()
+                    sampleBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    sampleFileName = "Audio sample (${bytes.size / 1024} KB)"
+                }
+            }.onFailure {
+                onError("Failed to read audio file: ${it.localizedMessage}")
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Custom Brand Voices", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(
+            "Clone a voice sample into an authentic brand voice for your assistant. All voice cloning requires explicit ownership rights and recorded consent.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium
+        )
+
+        // Creation Card
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Clone New Brand Voice", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                
+                OutlinedTextField(
+                    value = voiceName,
+                    onValueChange = { voiceName = it },
+                    label = { Text("Voice Name (e.g. Executive Director)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                )
+
+                OutlinedTextField(
+                    value = consentName,
+                    onValueChange = { consentName = it },
+                    label = { Text("Person Consenting (Full Name)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        if (sampleFileName.isNotBlank()) sampleFileName else "No audio sample selected",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (sampleFileName.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = { audioLauncher.launch("audio/*") },
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Select Audio File", fontSize = 12.sp)
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = consentConfirmed,
+                        onCheckedChange = { consentConfirmed = it }
+                    )
+                    Text(
+                        "I confirm I own rights to this voice sample and have full legal consent from the speaker.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        saving = true
+                        scope.launch {
+                            runCatching {
+                                api.createBrandVoice(
+                                    name = voiceName,
+                                    consentName = consentName,
+                                    sampleBase64 = sampleBase64
+                                )
+                            }.onSuccess {
+                                Toast.makeText(context, "Brand voice created and queued for cloning!", Toast.LENGTH_LONG).show()
+                                voiceName = ""
+                                consentName = ""
+                                consentConfirmed = false
+                                sampleBase64 = ""
+                                sampleFileName = ""
+                                load()
+                            }.onFailure {
+                                onError(safeUserFacingIssue(it, "Voice cloning failed."))
+                            }
+                            saving = false
+                        }
+                    },
+                    enabled = !saving && voiceName.isNotBlank() && consentName.isNotBlank() && consentConfirmed && sampleBase64.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    if (saving) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Cloning Voice…")
+                    } else {
+                        Icon(Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Clone & Save Brand Voice")
+                    }
+                }
+            }
+        }
+
+        // Voice List
+        if (loading) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (voices.isEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow
+            ) {
+                Text(
+                    "No custom brand voices created yet. Use the form above to add your first cloned voice.",
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            voices.forEach { v ->
+                val id = v.optString("id")
+                val name = v.optString("name")
+                val status = v.optString("status")
+                val consenting = v.optString("consentName")
+                val note = v.optString("note")
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                BqStatusBadge(status.uppercase())
+                            }
+                            if (consenting.isNotBlank()) {
+                                Text("Consented by: $consenting", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (note.isNotBlank()) {
+                                Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        IconButton(onClick = {
+                            scope.launch {
+                                runCatching { api.deleteBrandVoice(id) }
+                                    .onSuccess {
+                                        Toast.makeText(context, "Voice removed", Toast.LENGTH_SHORT).show()
+                                        load()
+                                    }
+                                    .onFailure { onError(safeUserFacingIssue(it, "Could not delete voice.")) }
+                            }
+                        }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete voice", tint = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }

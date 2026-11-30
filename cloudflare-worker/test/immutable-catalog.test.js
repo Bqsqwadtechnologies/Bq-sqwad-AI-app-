@@ -14,12 +14,12 @@ test("Google Play credit subscription IDs and amounts remain immutable", () => {
   ]);
   assert.deepEqual(rows.map(x => x.price.monthly), [11.99, 24.99, 44.99, 79.99]);
   assert.deepEqual(rows.map(x => x.price.weekly), [8.49, 16.99, 29.99, 49.99]);
-  assert.ok(rows.every(x => x.billingPeriods.includes("weekly") && x.basePlans.includes("weakly")));
+  assert.ok(rows.every(x => x.billingPeriods.includes("weekly") && x.basePlans.includes("weekly")));
   assert.deepEqual(rows.map(x => x.basePlans), [
-    ["weakly", "monthly"],
-    ["weakly", "monthly"],
-    ["weakly", "monthly", "yearly"],
-    ["weakly", "monthly", "yearly"],
+    ["weekly", "monthly"],
+    ["weekly", "monthly"],
+    ["weekly", "monthly", "yearly"],
+    ["weekly", "monthly", "yearly"],
   ]);
 });
 
@@ -29,10 +29,10 @@ test("canonical Play mappings match existing credit plans and one-time offers", 
   assert.deepEqual(
     creditRows.map(x => `${x.productId}:${x.basePlanId}`).sort(),
     [
-      "credit100:monthly", "credit100:weakly",
-      "credit250:monthly", "credit250:weakly",
-      "credit500:monthly", "credit500:weakly", "credit500:yearly",
-      "credit1000:monthly", "credit1000:weakly", "credit1000:yearly",
+      "credit100:monthly", "credit100:weekly",
+      "credit250:monthly", "credit250:weekly",
+      "credit500:monthly", "credit500:weekly", "credit500:yearly",
+      "credit1000:monthly", "credit1000:weekly", "credit1000:yearly",
     ].sort()
   );
 
@@ -57,7 +57,7 @@ test("canonical Play mappings match existing credit plans and one-time offers", 
 
   const weeklyCreditMappings = mappings.filter(x =>
     ["credit100", "credit250", "credit500", "credit1000"].includes(x.productId) &&
-    x.basePlanId === "weakly"
+    x.basePlanId === "weekly"
   );
   assert.equal(weeklyCreditMappings.length, 4);
   assert.ok(weeklyCreditMappings.every(x => x.billingPeriod === "weekly"));

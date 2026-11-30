@@ -1,6 +1,9 @@
 package com.bqsqwad.ai.ui
 
 import android.widget.Toast
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1012,7 +1015,35 @@ Structure results with:
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             ) {
+                val context = LocalContext.current
+                val csvFileLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri: Uri? ->
+                    uri?.let {
+                        runCatching {
+                            context.contentResolver.openInputStream(it)?.bufferedReader()?.use { reader ->
+                                dataset = reader.readText()
+                            }
+                        }
+                    }
+                }
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Dataset or Tabular Data", style = MaterialTheme.typography.labelMedium)
+                        OutlinedButton(
+                            onClick = { csvFileLauncher.launch(arrayOf("text/*", "text/csv", "application/json")) },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Import CSV / File", fontSize = 12.sp)
+                        }
+                    }
                     OutlinedTextField(
                         value = dataset,
                         onValueChange = { dataset = it },

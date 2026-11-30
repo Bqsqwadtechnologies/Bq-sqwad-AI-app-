@@ -92,6 +92,16 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     var notifications by remember { mutableStateOf(true) }
     var safeMode by remember { mutableStateOf(true) }
     var isExpiring by remember { mutableStateOf(false) }
+    val currentUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+    var lastObservedUid by remember { mutableStateOf(currentUid) }
+    LaunchedEffect(currentUid) {
+        if (currentUid != lastObservedUid) {
+            lastObservedUid = currentUid
+            messages.clear()
+            accessRefresh++
+        }
+    }
+
     var currentPlan by remember { mutableStateOf<CompanionPlan?>(null) }
     var catalogPlans by remember { mutableStateOf<List<CompanionPlan>>(emptyList()) }
     var isRedirectedNoPlan by remember { mutableStateOf(false) }

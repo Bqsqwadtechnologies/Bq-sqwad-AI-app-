@@ -963,6 +963,25 @@ class WorkspaceApiClient {
             put("name", name.take(160)); put("contact", contact.take(320)); put("note", note.take(2000))
         })
 
+        suspend fun listBrandVoices(): JSONObject = request("/business/brand-voices", "GET")
+
+    suspend fun createBrandVoice(
+        name: String,
+        consentName: String,
+        sampleBase64: String,
+        sampleMime: String = "audio/mpeg"
+    ): JSONObject = request("/business/brand-voices", payload = JSONObject().apply {
+        put("name", name.take(60))
+        put("language", "en")
+        put("consentConfirmed", true)
+        put("consentName", consentName.take(120))
+        put("sampleBase64", sampleBase64)
+        put("sampleMime", sampleMime)
+    })
+
+    suspend fun deleteBrandVoice(id: String): JSONObject =
+        request("/business/brand-voices/" + java.net.URLEncoder.encode(id, "UTF-8"), "DELETE")
+
     suspend fun addBusinessInboxMessage(message:String, contact:String? = null): JSONObject =
         request("/business/inbox", payload=JSONObject().apply {
             put("message", message.take(4000)); if (contact != null) put("contact", contact.take(320))
