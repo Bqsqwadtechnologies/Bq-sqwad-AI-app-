@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -27,8 +27,9 @@
         android:icon="@drawable/bq_launcher_logo"
         android:roundIcon="@drawable/bq_launcher_logo"
         android:allowBackup="false"
-        android:label="BQ Sqwad AI"
+        androids:label="BQ Sqwad AI"
         android:supportsRtl="true"
+        androids:hardwareAccelerated="true"
         android:theme="@style/Theme.BQSqwadAI">
         <!-- Use the uploaded BQ Sqwad AI notification logo for FCM-rendered notifications. -->
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/bq_notification_mark" />
@@ -55,6 +56,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:hardwareAccelerated="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -64,7 +67,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="bqsqwadai.com" android:pathPrefix="/connectors" />
+                <data android:scheme="https" android:host="bqsqwadai.com" />
+                <data android:scheme="https" android:host="www.bqsqwadai.com" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
