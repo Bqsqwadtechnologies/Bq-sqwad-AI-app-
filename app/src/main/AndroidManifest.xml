@@ -27,9 +27,9 @@
         android:icon="@drawable/bq_launcher_logo"
         android:roundIcon="@drawable/bq_launcher_logo"
         android:allowBackup="false"
-        androids:label="BQ Sqwad AI"
+        android:label="BQ Sqwad AI"
         android:supportsRtl="true"
-        androids:hardwareAccelerated="true"
+        android:hardwareAccelerated="true"
         android:theme="@style/Theme.BQSqwadAI">
         <!-- Use the uploaded BQ Sqwad AI notification logo for FCM-rendered notifications. -->
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/bq_notification_mark" />
@@ -38,7 +38,7 @@
             android:name=".core.BqFirebaseMessagingService"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+                <action android:name="com.google.firebase.mESSAGING_EVENT" />
             </intent-filter>
         </service>
         <service
@@ -46,7 +46,7 @@
             android:exported="false"
             android:foregroundServiceType="camera|microphone|mediaProjection" />
         <receiver
-            android:name=".core.BqInactivityReminderReceiver"
+            android:name=".core.BqInactivityUIeminderReceiver"
             android:enabled="true"
             android:exported="false">
             <intent-filter>
