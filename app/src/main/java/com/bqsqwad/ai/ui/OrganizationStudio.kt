@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bqsqwad.ai.core.WorkspaceApiClient
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class ProductionSource(val id: Int, val name: String, val uri: Uri)
@@ -95,7 +96,7 @@ fun OrganizationStudioWorkspace() {
         val currentId = liveSessionId
         val orgId = canonicalStudioOrganizationId
         if (currentId != null && orgId.isNotBlank()) {
-            while (kotlinx.coroutines.isActive && liveSessionId == currentId) {
+            while (isActive && liveSessionId == currentId) {
                 kotlinx.coroutines.delay(30000L)
                 runCatching {
                     studioApiClient.heartbeat(orgId)
