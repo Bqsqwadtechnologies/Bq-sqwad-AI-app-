@@ -54,7 +54,7 @@ class ConnectorsClient {
                 val err = runCatching { JSONObject(raw).optString("error") }.getOrNull()
                 throw IllegalStateException(err?.ifBlank { null } ?: "Connector call failed ($status).")
             }
-            JSONObject(raw.ifBlank { "{"ok":true}" })
+            JSONObject(raw.ifBlank { "{}" })
         } finally {
             connection.disconnect()
         }

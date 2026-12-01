@@ -70,7 +70,7 @@ class StudioApiClient {
                 val err = runCatching { JSONObject(raw).optString("error") }.getOrNull()
                 throw IllegalStateException(err?.ifBlank { null } ?: "Session reservation failed ($status).")
             }
-            JSONObject(raw.ifBlank { "{"ok":true}" })
+            JSONObject(raw.ifBlank { "{}" })
         } finally {
             connection.disconnect()
         }
