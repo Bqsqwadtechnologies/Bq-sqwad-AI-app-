@@ -8216,8 +8216,8 @@ private fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onOpenSign
     val scope = rememberCoroutineScope()
     var showSupportMessageDialog by remember { mutableStateOf(false) }
 var showCustomApiKeysDialog by remember { mutableStateOf(false) }
-var openAiKeyInput by remember { mutableStateOf(prefs.getString("custom_openai_key", "") ?: "") }
-var anthropicKeyInput by remember { mutableStateOf(prefs.getString("custom_anthropic_key", "") ?: "") }
+var openAiKeyInput by remember { mutableStateOf(prefs.getString("custom_byok_primary_key", "") ?: "") }
+var anthropicKeyInput by remember { mutableStateOf(prefs.getString("custom_byok_secondary_key", "") ?: "") }
 
     var themeMode by remember(uid) { mutableStateOf(devicePrefs.getString("theme_mode", "light") ?: "light") }
     var accent by remember(uid) { mutableStateOf(devicePrefs.getString("accent_palette", "signature") ?: "signature") }
@@ -8670,9 +8670,9 @@ item { SettingsSectionTitle("Account & security", "Identity, protection and devi
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FeatureCard("Account protection", "Password, Google sign-in, passkeys and device protection.", onOpenAccountProtection)
-                    FeatureCard("Custom API Keys (OpenAI & Anthropic)", "Configure optional BYOK API keys for frontier models.") {
-                        openAiKeyInput = prefs.getString("custom_openai_key", "") ?: ""
-                        anthropicKeyInput = prefs.getString("custom_anthropic_key", "") ?: ""
+                    FeatureCard("Custom API Keys (BYOK)", "Configure optional BYOK API keys for frontier models.") {
+                        openAiKeyInput = prefs.getString("custom_byok_primary_key", "") ?: ""
+                        anthropicKeyInput = prefs.getString("custom_byok_secondary_key", "") ?: ""
                         showCustomApiKeysDialog = true
                     }
                     FeatureCard("Android permissions", "Review camera, microphone, notifications and other OS permissions.") {
@@ -9121,14 +9121,14 @@ item { SettingsSectionTitle("About", "BQ Sqwad AI") }
                     OutlinedTextField(
                         value = openAiKeyInput,
                         onValueChange = { openAiKeyInput = it },
-                        label = { Text("OpenAI API Key (sk-...)") },
+                        label = { Text("Primary API Key (sk-...)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
                     OutlinedTextField(
                         value = anthropicKeyInput,
                         onValueChange = { anthropicKeyInput = it },
-                        label = { Text("Anthropic API Key (sk-ant-...)") },
+                        label = { Text("Secondary API Key (sk-ant-...)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -9137,8 +9137,8 @@ item { SettingsSectionTitle("About", "BQ Sqwad AI") }
             confirmButton = {
                 Button(onClick = {
                     prefs.edit()
-                        .putString("custom_openai_key", openAiKeyInput.trim())
-                        .putString("custom_anthropic_key", anthropicKeyInput.trim())
+                        .putString("custom_byok_primary_key", openAiKeyInput.trim())
+                        .putString("custom_byok_secondary_key", anthropicKeyInput.trim())
                         .apply()
                     settingsNotice = "Custom API keys saved securely."
                     showCustomApiKeysDialog = false
