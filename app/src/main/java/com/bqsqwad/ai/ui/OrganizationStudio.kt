@@ -88,6 +88,36 @@ fun OrganizationStudioWorkspace() {
     var selectedTikTokAccountId by remember { mutableStateOf("") }
     var aiLiveMode by remember { mutableStateOf("host_only") }
     var aiLivePrivacyAccepted by remember { mutableStateOf(false) }
+    val studioApiClient = remember { com.bqsqwad.ai.core.StudioApiClient() }
+    var liveSessionStartTime by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(liveSessionId, canonicalStudioOrganizationId) {
+        val currentId = liveSessionId
+        val orgId = canonicalStudioOrganizationId
+        if (currentId != null && orgId.isNotBlank()) {
+            while (kotlinx.coroutines.isActive && liveSessionId == currentId) {
+                kotlinx.coroutines.delay(30000L)
+                runCatching {
+                    studioApiClient.heartbeat(orgId)
+                }.onSuccess { hb ->
+                    val canContinue = hb.optBoolean("canContinue", true)
+                    val isLow = hb.optBoolean("lowBalance", false)
+                    val mins = hb.optInt("remainingMinutes", 0)
+                    if (!canContinue) {
+                        billingWarning = "Stream auto-stopped: Account balance depleted."
+                        context.startService(
+                            Intent(context, LiveMediaForegroundService::class.java)
+                                .setAction(LiveMediaForegroundService.ACTION_STOP)
+                        )
+                        liveSessionId = null
+                        liveEndpoint = null
+                    } else if (isLow) {
+                        billingWarning = "Warning: 5 minutes or less of streaming balance remaining ($mins min left)!"
+                    }
+                }
+            }
+        }
+    }
     var aiLiveViewerReplies by remember { mutableStateOf(false) }
     var aiLiveScreenAwareness by remember { mutableStateOf(false) }
     var organizationAccess by remember { mutableStateOf<org.json.JSONObject?>(null) }
@@ -479,6 +509,34 @@ fun OrganizationStudioWorkspace() {
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Continue with Google Pay · Deposit ${"%.2f".format(java.util.Locale.US, amount)}") }
                     }
+                    Text("Deposit Quick-Picks (Google Play Billing):", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val quickPicks = listOf(
+                            5 to "bq_credits_50",
+                            10 to "bq_credits_50",
+                            20 to "bq_credits_200",
+                            100 to "bq_credits_1000",
+                            500 to "bq_credits_1000"
+                        )
+                        quickPicks.forEach { (usd, sku) ->
+                            OutlinedButton(
+                                onClick = {
+                                    val result = playBilling?.launchPurchase(sku)
+                                    billingWarning = if (result?.responseCode == com.android.billingclient.api.BillingClient.BillingResponseCode.OK)
+                                        "Secure checkout opened for $$usd."
+                                    else "Secure checkout could not be completed. Please retry."
+                                },
+                                enabled = playBilling?.isReady() == true,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
+                            ) {
+                                Text("$$usd", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
                     Text("Every purchase is verified securely before your balance is updated.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -868,6 +926,7 @@ fun OrganizationStudioWorkspace() {
                                             ?: error("YouTube did not return a stream key.")
                                         liveSessionId = sessionId
                                         liveEndpoint = endpoint
+                                        liveSessionStartTime = System.currentTimeMillis()
                                         youtubeAccountId = result.optString("accountId")
                                         youtubeBroadcastId = result.optString("broadcastId")
                                         val intent = Intent(context, LiveMediaForegroundService::class.java).apply {
@@ -895,9 +954,20 @@ fun OrganizationStudioWorkspace() {
                         Button(
                             enabled = liveSessionId != null,
                             onClick = {
-                                 scope.launch { runCatching {
-                                     api.organizationLiveBillingStop(liveSessionId.orEmpty(), youtubeAccountId, youtubeBroadcastId, "operator_stop")
-                                 } }
+                                 val durationSec = ((System.currentTimeMillis() - liveSessionStartTime) / 1000L).coerceAtLeast(1L)
+                                 val orgId = canonicalStudioOrganizationId
+                                 scope.launch {
+                                     if (orgId.isNotBlank()) {
+                                         runCatching { studioApiClient.endSession(orgId, durationSec) }
+                                         runCatching {
+                                             val fresh = studioApiClient.getWallet(orgId)
+                                             canonicalStudioPayg = fresh
+                                         }
+                                     }
+                                     runCatching {
+                                         api.organizationLiveBillingStop(liveSessionId.orEmpty(), youtubeAccountId, youtubeBroadcastId, "operator_stop")
+                                     }
+                                 }
                                  context.startService(
                                      Intent(context, LiveMediaForegroundService::class.java)
                                          .setAction(LiveMediaForegroundService.ACTION_STOP)

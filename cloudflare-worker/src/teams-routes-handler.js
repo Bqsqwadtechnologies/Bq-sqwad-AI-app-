@@ -114,7 +114,7 @@ export async function handleTeamsSqwadRoutes(url, request, env, deps) {
       const u = await verifyFirebaseUser(request);
       return json(await teamsTopupCreditPool(u, await body()));
     }
-    if (path === "/native/teams/member/role" && method === "POST") {
+    if ((path === "/native/teams/member/role" || path === "/native/teams/role") && method === "POST") {
       const u = await verifyFirebaseUser(request);
       return json(await teamsSetMemberRole(u, await body()));
     }

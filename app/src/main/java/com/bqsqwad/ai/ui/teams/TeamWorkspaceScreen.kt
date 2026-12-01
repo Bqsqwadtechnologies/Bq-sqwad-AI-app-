@@ -1091,6 +1091,70 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
         }
     }
 
+    roleTargetMember?.let { target ->
+        var selectedRole by remember(target) { mutableStateOf(target.role) }
+        AlertDialog(
+            onDismissRequest = { roleTargetMember = null },
+            title = { Text("Change Team Role") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Select a new role for ${target.displayName}:")
+                    val availableRoles = listOf("admin", "moderator", "member")
+                    availableRoles.forEach { roleOption ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = selectedRole == roleOption,
+                                    onClick = { selectedRole = roleOption }
+                                )
+                                .padding(vertical = 4.dp)
+                        ) {
+                            RadioButton(
+                                selected = selectedRole == roleOption,
+                                onClick = { selectedRole = roleOption }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = roleOption.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.ROOT) else it.toString() },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                val token = authTokenProvider() ?: error("Sign in required")
+                                val body = JSONObject()
+                                    .put("teamId", teamId)
+                                    .put("targetUid", target.uid)
+                                    .put("role", selectedRole)
+                                apiPost(baseUrl, token, "/native/teams/role", body)
+                                load()
+                                roleTargetMember = null
+                                error = null
+                            } catch (e: Exception) {
+                                error = e.message
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                ) { Text("Save Role") }
+            },
+            dismissButton = {
+                TextButton(onClick = { roleTargetMember = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     spendLimitTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { spendLimitTarget = null },

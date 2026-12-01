@@ -3022,6 +3022,9 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
     var showChatActions by remember { mutableStateOf(false) }
     var showSecretChats by remember { mutableStateOf(false) }
     var renameDialogOpen by remember { mutableStateOf(false) }
+    var clearChatDialogOpen by remember { mutableStateOf(false) }
+    var deleteChatDialogOpen by remember { mutableStateOf(false) }
+    var micPermissionRationaleOpen by remember { mutableStateOf(false) }
     var renameDraft by remember { mutableStateOf("") }
     var chatTitleOverride by rememberSaveable { mutableStateOf<String?>(null) }
     var statusText by remember { mutableStateOf("Ready") }
@@ -3463,6 +3466,14 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
     val speechPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startDictationRecording()
         else micError = "Microphone permission is required. Open settings to allow it."
+    }
+
+    val requestMicPermissionWithRationale = {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startDictationRecording()
+        } else {
+            micPermissionRationaleOpen = true
+        }
     }
 
     fun shouldAutoSaveHistory(): Boolean = com.bqsqwad.ai.core.shouldAutoSaveChat(privateChat, chatHistoryEnabled, autoSaveEnabled)
@@ -4127,17 +4138,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                     enabled = messages.isNotEmpty(),
                     onClick = {
                         showChatActions = false
-                        scope.launch {
-                            runCatching { historyId?.let { HistoryApiClient().delete(it) } }
-                                .onSuccess {
-                                    historyId = null
-                                    messages.clear()
-                                    privateMessageIds.clear()
-                                    chatTitleOverride = null
-                                    statusText = "Conversation cleared."
-                                }
-                                .onFailure { statusText = "Could not clear the saved conversation: " + (it.message ?: "Please try again.") }
-                        }
+                        clearChatDialogOpen = true
                     }
                 )
                 DropdownMenuItem(
@@ -4145,18 +4146,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                     enabled = messages.isNotEmpty() || historyId != null,
                     onClick = {
                         showChatActions = false
-                        scope.launch {
-                            runCatching { historyId?.let { HistoryApiClient().delete(it) } }
-                                .onSuccess {
-                                    historyId = null
-                                    messages.clear()
-                                    privateMessageIds.clear()
-                                    chatTitleOverride = null
-                                    statusText = "Conversation deleted."
-                                    onNewChat()
-                                }
-                                .onFailure { statusText = "Could not delete the saved conversation: " + (it.message ?: "Please try again.") }
-                        }
+                        deleteChatDialogOpen = true
                     }
                 )
             }
@@ -4198,6 +4188,69 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                         }, enabled = historyId != null && renameDraft.trim().isNotBlank()) { Text("Save") }
                     },
                     dismissButton = { TextButton(onClick = { renameDialogOpen = false }) { Text("Cancel") } }
+                )
+            }
+            if (clearChatDialogOpen) {
+                AlertDialog(
+                    onDismissRequest = { clearChatDialogOpen = false },
+                    title = { Text("Clear conversation") },
+                    text = { Text("Are you sure you want to clear this conversation? Your current message history will be removed.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            clearChatDialogOpen = false
+                            scope.launch {
+                                runCatching { historyId?.let { HistoryApiClient().delete(it) } }
+                                    .onSuccess {
+                                        historyId = null
+                                        messages.clear()
+                                        privateMessageIds.clear()
+                                        chatTitleOverride = null
+                                        statusText = "Conversation cleared."
+                                    }
+                                    .onFailure { statusText = "Could not clear conversation: " + (it.message ?: "Please try again.") }
+                            }
+                        }) { Text("Clear") }
+                    },
+                    dismissButton = { TextButton(onClick = { clearChatDialogOpen = false }) { Text("Cancel") } }
+                )
+            }
+            if (deleteChatDialogOpen) {
+                AlertDialog(
+                    onDismissRequest = { deleteChatDialogOpen = false },
+                    title = { Text("Delete conversation") },
+                    text = { Text("Are you sure you want to permanently delete this saved conversation?") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            deleteChatDialogOpen = false
+                            scope.launch {
+                                runCatching { historyId?.let { HistoryApiClient().delete(it) } }
+                                    .onSuccess {
+                                        historyId = null
+                                        messages.clear()
+                                        privateMessageIds.clear()
+                                        chatTitleOverride = null
+                                        statusText = "Conversation deleted."
+                                        onNewChat()
+                                    }
+                                    .onFailure { statusText = "Could not delete conversation: " + (it.message ?: "Please try again.") }
+                            }
+                        }) { Text("Delete") }
+                    },
+                    dismissButton = { TextButton(onClick = { deleteChatDialogOpen = false }) { Text("Cancel") } }
+                )
+            }
+            if (micPermissionRationaleOpen) {
+                AlertDialog(
+                    onDismissRequest = { micPermissionRationaleOpen = false },
+                    title = { Text("Microphone access") },
+                    text = { Text("BQ Sqwad AI requires microphone access to record and transcribe your voice for dictation and voice conversation. Audio is only processed when you tap record.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            micPermissionRationaleOpen = false
+                            speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }) { Text("Continue") }
+                    },
+                    dismissButton = { TextButton(onClick = { micPermissionRationaleOpen = false }) { Text("Not now") } }
                 )
             }
             val dictationUiActive = dictationRecording || isListening || dictationTranscribing || dictationReadyAudio != null || dictationTranscriptReady || dictationError != null
@@ -4815,7 +4868,7 @@ val composerShape = RoundedCornerShape(26.dp)
                                     OutlinedButton(
                                         onClick = {
                                             if (dictationReadyAudio != null) transcribeDictation()
-                                            else speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            else requestMicPermissionWithRationale()
                                         },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
@@ -4862,7 +4915,7 @@ val composerShape = RoundedCornerShape(26.dp)
                                         when {
                                             dictationRecording -> stopDictation()
                                             isListening -> speechRecognizer?.stopListening()
-                                            else -> speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            else -> requestMicPermissionWithRationale()
                                         }
                                     },
                                     enabled = !busy && !dictationTranscribing,

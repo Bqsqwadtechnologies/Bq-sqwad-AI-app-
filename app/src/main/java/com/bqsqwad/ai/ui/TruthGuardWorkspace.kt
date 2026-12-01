@@ -501,55 +501,28 @@ private fun TruthGuardVerdictCard(result: JSONObject, showSources: Boolean, show
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
-                for (i in 0 until sources.length()) {
-                    val src = sources.optJSONObject(i) ?: continue
-                    val title = src.optString("title").ifBlank { "Web Source" }
-                    val domain = src.optString("domain").ifBlank {
-                        src.optString("url").substringAfter("://").substringBefore("/")
-                    }
-                    val url = src.optString("url")
-                    val snippet = src.optString("snippet")
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = domain,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                if (url.isNotBlank()) {
-                                    Text(
-                                        text = "Open Link ↗",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable {
-                                            runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                            }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (i in 0 until sources.length()) {
+                        val src = sources.optJSONObject(i) ?: continue
+                        val title = src.optString("title").ifBlank { "Web Source" }
+                        val url = src.optString("url")
+                        val snippet = src.optString("snippet")
+                        if (url.isNotBlank()) {
+                            val searchSource = com.bqsqwad.ai.core.SearchSource(title = title, url = url, snippet = snippet)
+                            WebSourceChip(
+                                source = searchSource,
+                                onOpen = { openUrl ->
+                                    val parsed = Uri.parse(openUrl)
+                                    if (parsed.scheme.equals("https", ignoreCase = true)) {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, parsed))
                                         }
-                                    )
+                                    }
                                 }
-                            }
-                            Text(text = title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            if (snippet.isNotBlank()) {
-                                Text(
-                                    text = snippet,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2
-                                )
-                            }
+                            )
                         }
                     }
                 }

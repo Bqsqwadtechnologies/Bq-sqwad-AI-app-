@@ -478,16 +478,15 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
                 Records(members, "Team member")
             }
             "Assistants" -> {
-                RecordCreateForm("Assistant", listOf("name","instructions")) { values ->
-                    saving = true
-                    scope.launch {
-                        runCatching { api.createBusinessRecord("assistant", JSONObject().put("workspaceId", data.optString("workspaceId")).put("name", values[0]).put("instructions", values[1])) }
-                            .onFailure { error = safeUserFacingIssue(it, "Assistant could not be created.") }
-                            .onSuccess { load() }
-                        saving = false
-                    }
-                }
-                Records(data.optJSONArray("assistants") ?: JSONArray(), "Assistant")
+                AssistantDesignerForm(
+                    api = api,
+                    workspaceId = data.optString("workspaceId"),
+                    saving = saving,
+                    onSavingChange = { saving = it },
+                    onSaved = { load() },
+                    onError = { error = safeUserFacingIssue(Exception(it), "Assistant could not be saved.") }
+                )
+                Records(data.optJSONArray("assistants") ?: JSONArray(), "Saved Assistant")
             }
             "Knowledge" -> {
                 RecordCreateForm("Knowledge item", listOf("title","content")) { values ->
@@ -907,6 +906,194 @@ private fun MemberForm(api: WorkspaceApiClient, workspaceId: String, saving: Boo
             setSaving(false)
         }
     }) { Text(if (saving) "Saving…" else "Add member") }
+}
+
+@Composable
+private fun AssistantDesignerForm(
+    api: WorkspaceApiClient,
+    workspaceId: String,
+    saving: Boolean,
+    onSavingChange: (Boolean) -> Unit,
+    onSaved: () -> Unit,
+    onError: (String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var greeting by remember { mutableStateOf("Hello! How can I help you today?") }
+    var toneValue by remember { mutableFloatStateOf(0.5f) }
+    var conciseReply by remember { mutableStateOf(true) }
+    var instructions by remember { mutableStateOf("") }
+    var testPrompt by remember { mutableStateOf("") }
+    var testResponse by remember { mutableStateOf("") }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Assistant Designer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Configure your AI business assistant personality, greeting, and response rules.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Assistant Name") },
+                placeholder = { Text("e.g. Sales Concierge") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+
+            OutlinedTextField(
+                value = greeting,
+                onValueChange = { greeting = it },
+                label = { Text("Greeting Message") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Personality & Tone", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        if (toneValue < 0.35f) "Empathetic & Warm" else if (toneValue > 0.65f) "Professional & Direct" else "Balanced",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Slider(
+                    value = toneValue,
+                    onValueChange = { toneValue = it },
+                    valueRange = 0f..1f
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Default Reply Length", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (conciseReply) "1–3 concise sentences (Default)" else "Detailed & comprehensive",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = conciseReply,
+                    onCheckedChange = { conciseReply = it }
+                )
+            }
+
+            OutlinedTextField(
+                value = instructions,
+                onValueChange = { instructions = it },
+                label = { Text("Custom Knowledge & Instructions") },
+                placeholder = { Text("Add business FAQs, pricing rules, refund policies...") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 3
+            )
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Test Assistant Response", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = testPrompt,
+                            onValueChange = { testPrompt = it },
+                            placeholder = { Text("Type test question...") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        Button(
+                            enabled = testPrompt.isNotBlank() && !testing,
+                            onClick = {
+                                testing = true
+                                testResponse = ""
+                                scope.launch {
+                                    runCatching {
+                                        val toneStr = if (toneValue < 0.35f) "warm and empathetic" else if (toneValue > 0.65f) "concise and direct" else "balanced and professional"
+                                        val lengthStr = if (conciseReply) "Reply in 1-3 concise sentences." else "Reply thoroughly."
+                                        val prompt = "Assistant instructions: $instructions\nTone: $toneStr. $lengthStr\nCustomer test question: $testPrompt"
+                                        val res = api.organizationAssistant(prompt)
+                                        res.optString("reply", res.optString("text", "Test response generated."))
+                                    }.onSuccess { reply ->
+                                        testResponse = reply
+                                    }.onFailure {
+                                        testResponse = "Error generating response: ${it.message ?: "Please try again."}"
+                                    }
+                                    testing = false
+                                }
+                            }
+                        ) {
+                            Text(if (testing) "Testing…" else "Test")
+                        }
+                    }
+                    if (testResponse.isNotBlank()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        ) {
+                            Text(
+                                text = testResponse,
+                                modifier = Modifier.padding(10.dp),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+
+            Button(
+                enabled = name.isNotBlank() && !saving,
+                onClick = {
+                    onSavingChange(true)
+                    scope.launch {
+                        runCatching {
+                            val toneStr = if (toneValue < 0.35f) "warm" else if (toneValue > 0.65f) "direct" else "balanced"
+                            val payload = JSONObject()
+                                .put("workspaceId", workspaceId)
+                                .put("name", name.trim())
+                                .put("greeting", greeting.trim())
+                                .put("tone", toneStr)
+                                .put("concise", conciseReply)
+                                .put("instructions", instructions.trim())
+                            api.createBusinessRecord("assistant", payload)
+                        }.onSuccess {
+                            name = ""
+                            instructions = ""
+                            testResponse = ""
+                            testPrompt = ""
+                            onSaved()
+                        }.onFailure {
+                            onError(it.message ?: "Failed to save assistant.")
+                        }
+                        onSavingChange(false)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (saving) "Saving Assistant…" else "Save Assistant")
+            }
+        }
+    }
 }
 
 @Composable

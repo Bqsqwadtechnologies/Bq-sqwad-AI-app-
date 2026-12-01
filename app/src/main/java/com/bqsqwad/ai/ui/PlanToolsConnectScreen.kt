@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -20,8 +18,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bqsqwad.ai.core.WorkspaceApiClient
 import kotlinx.coroutines.launch
@@ -45,9 +45,19 @@ fun PlanToolsConnectScreen(
     val accountNameById = remember { mutableStateMapOf<String, String>() }
     var refreshing by remember { mutableStateOf(false) }
 
+    val effectiveTools = remember(tools) {
+        if (tools.isNotEmpty()) tools
+        else listOf(
+            PlanToolUi("github", "GitHub", false),
+            PlanToolUi("slack", "Slack", false),
+            PlanToolUi("email", "Email (BQ-7-Star)", false),
+            PlanToolUi("custom_mcp", "Custom MCP Tools", false)
+        )
+    }
+
     suspend fun refresh() {
         refreshing = true
-        tools.forEach { tool ->
+        effectiveTools.forEach { tool ->
             runCatching { api.connectorStatus(tool.id) }
                 .onSuccess { response ->
                     val connected = response.optBoolean("connected", false)
@@ -59,7 +69,7 @@ fun PlanToolsConnectScreen(
                         statusById[tool.id] = "Connected"
                     } else {
                         accountNameById.remove(tool.id)
-                        statusById[tool.id] = "Not connected"
+                        statusById[tool.id] = "Not Connected"
                     }
                 }
                 .onFailure { error ->
@@ -68,10 +78,8 @@ fun PlanToolsConnectScreen(
                     statusById[tool.id] = when {
                         wasConnected -> "Connection confirmed earlier · status refresh unavailable"
                         message.contains("unsupported_connector") -> "Not yet supported by the secure connector service"
-                        else -> "Status unavailable · refresh to retry"
+                        else -> "Not Connected"
                     }
-                    // A timeout or transient secondary lookup failure is not proof that
-                    // an already-confirmed OAuth connection has been revoked.
                     if (!wasConnected && !message.contains("unsupported_connector")) {
                         connectedById[tool.id] = false
                     }
@@ -80,12 +88,12 @@ fun PlanToolsConnectScreen(
         refreshing = false
     }
 
-    LaunchedEffect(tools.map { it.id }.joinToString("|")) { refresh() }
+    LaunchedEffect(effectiveTools.map { it.id }.joinToString("|")) { refresh() }
 
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Connect tools", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Only integrations included in your plan are listed. Connection status is checked against your signed-in account.",
+            "Integrate external services securely. Live status is checked against your signed-in account credentials.",
             style = MaterialTheme.typography.bodyMedium
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -94,22 +102,33 @@ fun PlanToolsConnectScreen(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            tools.forEach { tool ->
+            effectiveTools.forEach { tool ->
                 val connected = connectedById[tool.id] ?: false
                 val status = statusById[tool.id] ?: "Checking connection…"
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(tool.name, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (connected) {
-                            "● Connected" + accountNameById[tool.id]?.let { " as $it" }.orEmpty() +
-                                if (status == "Connected") "" else " · status refresh unavailable"
-                        } else status,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (connected) Color(0xFF16834A) else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(tool.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (connected) "● Connected" else "○ Not Connected",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (connected) Color(0xFF16834A) else MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (accountNameById[tool.id] != null) {
+                        Text(
+                            "Account: ${accountNameById[tool.id]}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (!status.startsWith("Not yet supported")) {
                         Button(onClick = { onConnect(tool.id) }) {
-                            Text(if (connected) "Reconnect" else "Connect")
+                            Text(if (connected) "Settings & Reconnect" else "Connect ${tool.name}")
                         }
                     }
                 }
