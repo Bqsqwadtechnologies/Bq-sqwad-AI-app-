@@ -110,7 +110,6 @@ dependencies {
     implementation("io.github.thibaultbee.streampack:streampack-rtmp:3.2.0")
     implementation("io.github.thibaultbee.streampack:streampack-compose:3.2.0")
     implementation("androidx.biometric:biometric:1.1.0")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")

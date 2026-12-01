@@ -242,7 +242,7 @@ private fun EmailVerificationGate(modifier: Modifier, onVerified: () -> Unit) {
 
 private fun accountPreferences(context: Context, baseName: String = "bq_sqwad_user"): android.content.SharedPreferences {
     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: "guest"
-    return com.bqsqwad.ai.core.SecurePreferences.get(context, baseName + "_" + uid)
+    return context.getSharedPreferences(baseName + "_" + uid, Context.MODE_PRIVATE)
 }
 
 /**
