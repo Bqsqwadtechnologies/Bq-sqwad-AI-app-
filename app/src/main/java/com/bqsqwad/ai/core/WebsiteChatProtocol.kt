@@ -85,10 +85,15 @@ internal class WebsiteChatStream {
             }
             "tool-output-available" -> {
                 val toolCallId = event.optString("toolCallId")
-                if (tools[toolCallId] == "generate_image") {
-                    val output = event.optJSONObject("output")
-                    if (output?.optBoolean("ok") == true) {
-                        recordImage(output.optString("url"), onImage)
+                val toolName = tools[toolCallId].orEmpty()
+                val output = event.optJSONObject("output")
+                if (output != null) {
+                    val type = output.optString("type")
+                    val rawUrl = output.optString("url").ifBlank { output.optString("fileUrl") }
+                    if (toolName == "generate_image" || type == "image" || rawUrl.endsWith(".png") || rawUrl.endsWith(".jpg") || rawUrl.endsWith(".jpeg") || rawUrl.endsWith(".webp")) {
+                        if (output.optBoolean("ok", true) && rawUrl.isNotBlank()) {
+                            recordImage(rawUrl, onImage)
+                        }
                     }
                 }
             }

@@ -242,7 +242,7 @@ private fun EmailVerificationGate(modifier: Modifier, onVerified: () -> Unit) {
 
 private fun accountPreferences(context: Context, baseName: String = "bq_sqwad_user"): android.content.SharedPreferences {
     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: "guest"
-    return context.getSharedPreferences(baseName + "_" + uid, Context.MODE_PRIVATE)
+    return com.bqsqwad.ai.core.SecurePreferences.get(context, baseName + "_" + uid)
 }
 
 /**
@@ -5079,6 +5079,17 @@ val composerShape = RoundedCornerShape(26.dp)
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
+                                onClick = {
+                                    val reuse = selectedImagePrompt.ifBlank { messages.find { it.id == selectedImageMessageId }?.prompt.orEmpty() }
+                                    if (reuse.isNotBlank()) message = reuse
+                                    showImageActions = false
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Text("Reuse prompt", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall)
+                            }
+                            OutlinedButton(
                                 onClick = { imageEditPrompt = ""; showImageActions = false; showImageEdit = true },
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
@@ -5570,59 +5581,44 @@ private fun orderedDrawerWorkspaces(order: List<String>, enabled: Map<String, Bo
 private fun BqGeneratingIndicator(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "bqGenerating")
     val pulse by transition.animateFloat(
-        initialValue = 0.82f,
-        targetValue = 1.08f,
+        initialValue = 0.85f,
+        targetValue = 1.15f,
         animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
+            animation = tween(800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "bqGeneratingPulse"
     )
-    val sweep by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "bqGeneratingSweep"
-    )
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        tonalElevation = 4.dp
+    Row(
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                Modifier
-                    .size(54.dp)
-                    .graphicsLayer {
-                        scaleX = pulse
-                        scaleY = pulse
-                        rotationZ = sweep
-                    }
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                MaterialTheme.colorScheme.surface
-                            )
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .graphicsLayer {
+                    scaleX = pulse
+                    scaleY = pulse
+                }
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.primaryContainer
                         )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                BqLogo(38.dp)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("BQ Sqwad AI is creating", fontWeight = FontWeight.Bold)
-                Text("Working on your request…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            BqLogo(16.dp)
         }
+        Text(
+            "Thinking…",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

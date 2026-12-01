@@ -185,9 +185,21 @@ class ChatApiClient(
                     throw IllegalStateException("BQ Sqwad AI received an unexpected response. Please retry.")
                 }
 
-                val stream = WebsiteChatStream()
+                                val stream = WebsiteChatStream()
                 val reader = connection.inputStream.bufferedReader()
                 var eventData = StringBuilder()
+
+                val deltaBuffer = StringBuilder()
+                var lastFlushMs = 0L
+
+                fun flushDelta() {
+                    if (deltaBuffer.isNotEmpty()) {
+                        val chunk = deltaBuffer.toString()
+                        deltaBuffer.clear()
+                        lastFlushMs = System.currentTimeMillis()
+                        onDelta(chunk)
+                    }
+                }
 
                 try {
                     while (true) {
@@ -198,14 +210,33 @@ class ChatApiClient(
                             if (trimmed.isNotEmpty() && trimmed != "[DONE]") {
                                 val json = runCatching { JSONObject(trimmed) }.getOrNull()
                                 if (json != null) {
-                                    stream.accept(
-                                        event = json,
-                                        onDelta = onDelta,
-                                        onImage = onImage,
-                                        onTaskStarted = onTaskStarted,
-                                        onPhase = onPhase,
-                                        onTaskEnded = onTaskEnded
-                                    )
+                                    val eventType = json.optString("type")
+                                    if (eventType == "text-delta") {
+                                        stream.accept(
+                                            event = json,
+                                            onDelta = { d ->
+                                                deltaBuffer.append(d)
+                                                val now = System.currentTimeMillis()
+                                                if (now - lastFlushMs >= 24L) {
+                                                    flushDelta()
+                                                }
+                                            },
+                                            onImage = onImage,
+                                            onTaskStarted = onTaskStarted,
+                                            onPhase = onPhase,
+                                            onTaskEnded = onTaskEnded
+                                        )
+                                    } else {
+                                        flushDelta()
+                                        stream.accept(
+                                            event = json,
+                                            onDelta = onDelta,
+                                            onImage = onImage,
+                                            onTaskStarted = onTaskStarted,
+                                            onPhase = onPhase,
+                                            onTaskEnded = onTaskEnded
+                                        )
+                                    }
                                 }
                             }
                             eventData = StringBuilder()
@@ -214,6 +245,7 @@ class ChatApiClient(
                             eventData.append(line.removePrefix("data:").trimStart())
                         }
                     }
+                    flushDelta()
                     val remaining = eventData.toString().trim()
                     if (remaining.isNotEmpty() && remaining != "[DONE]") {
                         val json = runCatching { JSONObject(remaining) }.getOrNull()
@@ -228,9 +260,13 @@ class ChatApiClient(
                             )
                         }
                     }
+                    flushDelta()
                 } catch (e: IOException) {
+                    flushDelta()
                     currentCoroutineContext().ensureActive()
                     if (stream.text.isBlank() && stream.imageUrl == null) throw e
+                } finally {
+                    flushDelta()
                 }
 
                 val finalText = stream.text.toString().trim()
