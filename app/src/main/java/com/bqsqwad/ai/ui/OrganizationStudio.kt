@@ -509,7 +509,7 @@ fun OrganizationStudioWorkspace() {
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Continue with Google Pay · Deposit ${"%.2f".format(java.util.Locale.US, amount)}") }
                     }
-                    Text("Deposit Quick-Picks (Google Play Billing):", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Deposit Quick-Picks:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
