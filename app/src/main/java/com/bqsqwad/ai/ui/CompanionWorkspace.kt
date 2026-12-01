@@ -325,7 +325,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         )
                     )
                 } else {
-                    notice = "Luna returned an empty response. Please try again."
+                    notice = "Goodshina returned an empty response. Please try again."
                 }
             }.onFailure {
                 notice = safeUserFacingIssue(it, "AI Companion response failed. Please retry.")
@@ -511,7 +511,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                 }
                             }
                             Text(
-                                if (isFreePlan) "Standard Luna chat · Upgrade to unlock full memory"
+                                if (isFreePlan) "Standard Goodshina chat · Upgrade to unlock full memory"
                                 else "Memory & cloud history synchronized across app & web",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -859,7 +859,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                         }
                                     }
                                 },
-                            placeholder = { Text("Message Luna…") },
+                            placeholder = { Text("Chat with goodshina") },
                             maxLines = 4,
                             shape = RoundedCornerShape(20.dp)
                         )
@@ -953,7 +953,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                     Button(
                                         onClick = {
                                             selectedTab = 0
-                                            sendMessageText("Hello Luna, can you introduce your role as my AI companion?")
+                                            sendMessageText("Hello Goodshina, can you introduce your role as my AI companion?")
                                         },
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(10.dp),
@@ -1046,7 +1046,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                     Text("Tool 3: Memory Vault & Continuity", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                                 }
                                 Text(
-                                    if (memoryUnlocked) "Companion Memory is active. Luna retains context you share to provide continuity across sessions."
+                                    if (memoryUnlocked) "Companion Memory is active. Goodshina retains context you share to provide continuity across sessions."
                                     else "Memory is locked on the Free tier. Upgrade to Companion Basic or higher to enable conversation memory.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1093,7 +1093,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                     Text("Tool 4: Personality & Tone Tuning", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                                 }
                                 Text(
-                                    "Switch Luna's response style. Settings immediately sync to your cloud profile.",
+                                    "Switch Goodshina's response style. Settings immediately sync to your cloud profile.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

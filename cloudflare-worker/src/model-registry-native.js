@@ -78,7 +78,7 @@ export async function ensureCurrentModelRegistry(defaultModels = {}) {
     { feature: "text-to-speech", capability: "text_to_speech", providerId: "openai", modelId: "gpt-4o-mini-tts", id: "current-tts", name: "GPT-4o Mini TTS" },
     { feature: "embeddings", capability: "embeddings", providerId: "openai", modelId: "text-embedding-3-small", id: "current-embeddings", name: "Text Embedding 3 Small" },
     { feature: "moderation", capability: "moderation", providerId: "openai", modelId: "omni-moderation-latest", id: "current-moderation", name: "Omni Moderation" },
-    { feature: "device-commands", capability: "device_commands", providerId: "openai", modelId: "gpt-6-luna", id: "current-device-commands", name: "GPT-6 Luna — Device Intelligence" }
+    { feature: "device-commands", capability: "device_commands", providerId: "openai", modelId: "gpt-6-luna", id: "current-device-commands", name: "BQ-7-Star — Device Intelligence" }
   ];
   const existingRows = await firestoreQuery("aiModelRegistry", { limit: 200 });
   const now = new Date();

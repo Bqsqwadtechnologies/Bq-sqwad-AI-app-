@@ -18,10 +18,10 @@ internal object WebsiteChatProtocol {
             .put("parts", JSONArray().put(textPart))
 
         val resolvedModel = when {
-            !modelKey.isNullOrBlank() -> modelKey
+            !modelKey.isNullOrBlank() && modelKey != "gpt-6-luna" -> modelKey
             mode == "code" || mode == "coding" || mode == "tools" || mode == "tool_dispatch" -> "bq-codron"
             mode == "email" -> "bq-7-star"
-            else -> "gpt-6-luna"
+            else -> "bq-7-star"
         }
 
         return JSONObject()

@@ -9,8 +9,8 @@ import org.junit.Test
 class WebsiteChatProtocolTest {
     @Test
     fun testRequestSerialization() {
-        val req = WebsiteChatProtocol.request("Hello BQ", "gpt-6-luna", "req-123")
-        assertEquals("gpt-6-luna", req.getString("modelKey"))
+        val req = WebsiteChatProtocol.request("Hello BQ", "bq-7-star", "req-123")
+        assertEquals("bq-7-star", req.getString("modelKey"))
         assertEquals("req-123", req.getString("requestId"))
         val messages = req.getJSONArray("messages")
         assertEquals(1, messages.length())

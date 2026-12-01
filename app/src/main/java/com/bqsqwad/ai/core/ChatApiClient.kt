@@ -142,7 +142,7 @@ class ChatApiClient(
             val defaultModel = when {
                 capability == "coding" || capability == "tools" || capability == "tool_dispatch" -> "bq-codron"
                 capability == "email" -> "bq-7-star"
-                else -> "gpt-6-luna"
+                else -> "bq-7-star"
             }
             try {
                 val requestPayload = WebsiteChatProtocol.request(
