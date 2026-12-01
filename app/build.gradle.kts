@@ -1,106 +1,135 @@
-// =====================================================================
-// app/build.gradle.kts
-// =====================================================================
-// PURPOSE:
-//   This is the main App-level Gradle build script. It contains the
-//   configuration for compiling the app, handling dependencies, and
-//   defining the Application ID (Package Name).
-//
-// TO CUSTOMIZE:
-//   - Change the `applicationId` to your own unique package name.
-//   - Example: "com.yourcompany.yourapp"
-// =====================================================================
-
 plugins {
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.gms.google-services")
 }
 
+val releaseSigningReady = listOf("KEYSTORE_PATH", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+    .all { !System.getenv(it).isNullOrBlank() }
+
 android {
-    // 📦 Namespace is for internal resource generation
-    namespace = "com.bqsqwad.ai.app"
-    
-    // 🛠️ SDK version to compile against
-    compileSdk = 36 // Note: using 36 as defined, could be libs.versions.compileSdk.get().toInt()
+    namespace = "com.bqsqwad.ai"
+    compileSdk = 36
 
     defaultConfig {
-        // 🚨 IMPORTANT: CHANGE THIS TO YOUR APP'S PACKAGE NAME
-        // This is the unique identifier for your app on the Google Play Store.
         applicationId = "com.bqsqwad.ai.app"
-        
-        // Minimum Android version required to run this app (API 24 = Android 7.0)
-        minSdk = 24
-        // Target Android version the app is tested against
-        targetSdk = 36
-        // App version code (increment this number by 1 for each new Play Store update)
-        versionCode = 2
-        // App version name (visible to users, e.g., "1.0", "1.1", "2.0")
-        versionName = "1.0.0"
-
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "API_BASE_URL", "\"https://bq-sqwad-ai-app.isaacoshiomole0.workers.dev\"")
+        buildConfigField("String", "WEBSITE_BASE_URL", "\"https://bqsqwadai.com\"")
+        buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"GOOGLE_PLAY\"")
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 3
+        versionName = "1.0.2"
+        val buildSha = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
+        buildConfigField("String", "BUILD_SHA", "\"$buildSha\"")
+    }
+    flavorDimensions += "channel"
+    productFlavors {
+        create("google") {
+            dimension = "channel"
+            applicationId = "com.bqsqwad.ai.app"
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"GOOGLE_PLAY\"")
+        }
+        create("amazon") {
+            dimension = "channel"
+            applicationId = "com.bqsqwad.ai.amazon"
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"AMAZON_APPSTORE\"")
+        }
     }
 
-    // 🔐 Signed build configuration (Play Store ready out-of-the-box!)
-    signingConfigs {
-        fun envRequired(name: String): String {
-            return System.getenv(name)?.takeIf { it.isNotBlank() } ?: error("Missing signing configuration: $name")
-        }
 
-        create("release") {
-            storeFile = file(envRequired("KEYSTORE_FILE"))
-            storePassword = envRequired("KEYSTORE_PASSWORD")
-            keyAlias = envRequired("KEY_ALIAS")
-            keyPassword = envRequired("KEY_PASSWORD")
-        }
-    }
-
-    // 👷 Build types define how the app is built
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false // Set to true to shrink code, false for easier debugging
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+
+            if (releaseSigningReady) {
+                signingConfig = signingConfigs.create("releaseCi") {
+                    storeFile = file(requireNotNull(System.getenv("KEYSTORE_PATH")))
+                    storePassword = requireNotNull(System.getenv("KEYSTORE_PASSWORD"))
+                    keyAlias = requireNotNull(System.getenv("KEY_ALIAS"))
+                    keyPassword = requireNotNull(System.getenv("KEY_PASSWORD"))
+                }
+            }
         }
-    }
-    
-    // ⚙️ Java language level compatibility
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
-    }
-    
-    // ⚙️ Kotlin language level compatibility
-    kotlinOptions {
-        jvmTarget = "11"
+
     }
 
-    // ✅ Enable ViewBinding to easily access views from XML without findViewById
+    compileOptions {
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
     buildFeatures {
-        viewBinding = true
+        compose = true
+        buildConfig = true
+    }
+
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 }
 
-// 📚 Dependencies block defines all the external libraries the app uses
 dependencies {
-    implementation(libs.androidx.core.ktx)           // Kotlin extensions for core Jetpack libraries
-    implementation(libs.androidx.appcompat)          // Support library for older Android versions
-    implementation(libs.material)                    // Material Design components (buttons, text fields, etc.)
-    implementation(libs.androidx.activity)           // Modern activity APIs
-    implementation(libs.androidx.constraintlayout)   // Flexible layout system
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    implementation(platform("androidx.compose:compose-bom:2026.04.01"))
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.9")
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.runtime:runtime")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.navigation:navigation-compose:2.9.8")
+    // Remote member avatars in the native Teams workspace.
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
-    testImplementation(libs.junit)                   // Unit testing library
-    androidTestImplementation(libs.androidx.junit)   // Android instrumentation testing
-    androidTestImplementation(libs.androidx.espresso.core) // Android UI testing
+    implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.firebase:firebase-storage")
+    implementation("com.google.android.gms:play-services-tasks:18.3.2")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("com.android.billingclient:billing:9.1.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("io.github.thibaultbee.streampack:streampack-core:3.2.0")
+    implementation("io.github.thibaultbee.streampack:streampack-rtmp:3.2.0")
+    implementation("io.github.thibaultbee.streampack:streampack-compose:3.2.0")
+    implementation("androidx.biometric:biometric:1.1.0")
 
-    // 🌐 TWA dependency - required for launching the Trusted Web Activity
-    implementation(libs.androidbrowserhelper)
-    
-    // 🖼️ SplashScreen API for Android 12+ backwards compatibility
-    implementation(libs.androidx.core.splashscreen)
-    
-    // 🔄 In-App Update API from Google Play Core
-    implementation(libs.app.update.ktx)
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
+    testImplementation("junit:junit:4.13.2")
+    // Provide a real JSON implementation to local JVM tests instead of Android's unmocked stub.
+    testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+
+gradle.taskGraph.whenReady {
+    val wantsSignedRelease = allTasks.any {
+        it.project == project &&
+            (it.name.startsWith("assemble") || it.name.startsWith("bundle") || it.name.startsWith("package")) &&
+            it.name.endsWith("Release")
+    }
+    if (wantsSignedRelease) {
+        check(releaseSigningReady) {
+            "Release signing is not configured. Set KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD before building a release artifact."
+        }
+    }
 }
