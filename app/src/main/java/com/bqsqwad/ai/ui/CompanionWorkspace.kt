@@ -41,6 +41,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bqsqwad.ai.core.WorkspaceApiClient
+import com.bqsqwad.ai.core.LongPasteAttachment
+import com.bqsqwad.ai.core.PastedTextFile
+import androidx.compose.foundation.lazy.rememberLazyListState
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.supervisorScope
@@ -74,7 +77,12 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: Chat, 1: Tool Guide, 2: Plans & Storage
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var showControlsDrawer by remember { mutableStateOf(false) }
+    var pastedAttachment by remember { mutableStateOf<PastedTextFile?>(null) }
+    var showPastedDialog by remember { mutableStateOf(false) }
+    var editingPastedText by remember { mutableStateOf("") }
+    val listState = rememberLazyListState() // 0: Chat, 1: Tool Guide, 2: Plans & Storage
     var personality by remember { mutableStateOf("Caring") }
     var mode by remember { mutableStateOf("Chat") }
     var input by remember { mutableStateOf("") }
@@ -452,19 +460,26 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(onClick = { showControlsDrawer = !showControlsDrawer }) {
+                            Icon(
+                                if (showControlsDrawer) Icons.Default.ExpandLess else Icons.Default.Tune,
+                                contentDescription = "Toggle controls drawer"
+                            )
+                        }
                         IconButton(onClick = { settingsOpen = true }) {
                             Icon(Icons.Default.Settings, contentDescription = "Companion settings")
                         }
                     }
                 }
 
-                // Plan Status Banner with Glowing/Blinking Upgrade Button when Expiring or Free
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                ) {
+                AnimatedVisibility(visible = showControlsDrawer || selectedTab != 0) {
+                    // Plan Status Banner with Glowing/Blinking Upgrade Button when Expiring or Free
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -531,6 +546,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                             }
                         }
                     }
+                }
                 }
 
                 // Interactive Navigation Tabs (Horizontal arrangement to prevent vertical wrapping)
@@ -637,8 +653,15 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         }
                     }
 
+                    LaunchedEffect(messages.size) {
+                        if (messages.isNotEmpty()) {
+                            listState.animateScrollToItem(messages.size - 1)
+                        }
+                    }
+
                     // Message list
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
@@ -774,6 +797,38 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         )
                     }
 
+                    pastedAttachment?.let { pf ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .clickable {
+                                    editingPastedText = runCatching { pf.file.readText() }.getOrDefault("")
+                                    showPastedDialog = true
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Default.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    Column {
+                                        Text(pf.file.name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                        Text("${pf.characterCount} chars · ${pf.lineCount} lines (Tap to edit)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                IconButton(onClick = { pastedAttachment = null }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+
                     // Input & Action controls
                     Row(
                         modifier = Modifier
@@ -784,7 +839,15 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                     ) {
                         OutlinedTextField(
                             value = input,
-                            onValueChange = { input = it; notice = null },
+                            onValueChange = { newVal ->
+                                notice = null
+                                if (newVal.length > 1200 || newVal.count { it == '\n' } >= 25) {
+                                    pastedAttachment = LongPasteAttachment.create(context, newVal)
+                                    input = ""
+                                } else {
+                                    input = newVal
+                                }
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .bringIntoViewRequester(inputBringIntoViewRequester)
@@ -821,7 +884,17 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         }
 
                         Button(
-                            onClick = { sendMessageText(input) },
+                            onClick = {
+                                val toSend = if (pastedAttachment != null) {
+                                    val content = runCatching { pastedAttachment!!.file.readText() }.getOrDefault("")
+                                    val combined = if (input.isNotBlank()) "$input\n\n$content" else content
+                                    pastedAttachment = null
+                                    combined
+                                } else {
+                                    input
+                                }
+                                sendMessageText(toSend)
+                            },
                             enabled = !busy && input.isNotBlank(),
                             shape = CircleShape,
                             modifier = Modifier.size(48.dp),
@@ -1206,7 +1279,40 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
         }
 
         // Settings Bottom Sheet
-        if (settingsOpen) {
+        if (showPastedDialog && pastedAttachment != null) {
+        AlertDialog(
+            onDismissRequest = { showPastedDialog = false },
+            title = { Text(pastedAttachment!!.file.name) },
+            text = {
+                OutlinedTextField(
+                    value = editingPastedText,
+                    onValueChange = { editingPastedText = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp, max = 320.dp),
+                    textStyle = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    runCatching {
+                        pastedAttachment!!.file.writeText(editingPastedText, Charsets.UTF_8)
+                        pastedAttachment = PastedTextFile(pastedAttachment!!.file, editingPastedText.length, editingPastedText.count { it == '\n' } + 1)
+                    }
+                    showPastedDialog = false
+                }) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPastedDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (settingsOpen) {
             ModalBottomSheet(onDismissRequest = { settingsOpen = false }) {
                 Column(
                     modifier = Modifier

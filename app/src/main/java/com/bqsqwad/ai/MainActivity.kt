@@ -31,12 +31,12 @@ class MainActivity : FragmentActivity() {
         // regardless of the device's system appearance.
         run {
             val device = getSharedPreferences("bq_device_prefs", MODE_PRIVATE)
-            if (!device.getBoolean("white_default_v1", false)) {
+            if (!device.getBoolean("dark_default_v2", false)) {
                 if (!device.getBoolean("theme_chosen", false)) {
                     getSharedPreferences("bq_sqwad_ui", MODE_PRIVATE)
-                        .edit().putString("theme_mode", "light").apply()
+                        .edit().putString("theme_mode", "amoled").apply()
                 }
-                device.edit().putBoolean("white_default_v1", true).apply()
+                device.edit().putBoolean("dark_default_v2", true).apply()
             }
         }
         captureSharedText(intent)

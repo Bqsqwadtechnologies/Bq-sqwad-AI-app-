@@ -17,8 +17,15 @@ internal object WebsiteChatProtocol {
             .put("role", "user")
             .put("parts", JSONArray().put(textPart))
 
+        val resolvedModel = when {
+            !modelKey.isNullOrBlank() -> modelKey
+            mode == "code" || mode == "coding" || mode == "tools" || mode == "tool_dispatch" -> "bq-codron"
+            mode == "email" -> "bq-7-star"
+            else -> "gpt-6-luna"
+        }
+
         return JSONObject()
-            .put("modelKey", modelKey ?: "bq-7-star")
+            .put("modelKey", resolvedModel)
             .put("idempotencyKey", requestId)
             .put("requestId", requestId)
             .put("chatId", "native-$requestId")

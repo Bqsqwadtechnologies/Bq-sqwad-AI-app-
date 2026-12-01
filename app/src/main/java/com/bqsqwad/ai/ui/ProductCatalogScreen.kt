@@ -855,20 +855,26 @@ private fun LivePlanCard(
     } else {
         plan.priceNgn.entries
     }
+    val fallbackUsd = selectedEntry?.priceUsd?.let { String.format(java.util.Locale.US, "$%,.2f", it) }
+        ?: plan.price[selectedPeriod]?.let { if (it.startsWith("$")) it else "3146it" }
+        ?: plan.price.values.firstOrNull()?.let { if (it.startsWith("$")) it else "3146it" }
+        ?: "bash.00"
     val priceText = when {
         isContactSales -> "Contact Sales"
         isFreePlan -> "Free"
         plan.playEligible && !storePriceText.isNullOrBlank() && selectedEntry?.productType == ProductType.SUBS ->
             (selectedPeriod.replaceFirstChar { it.uppercase() } + ": " + storePriceText)
         plan.playEligible && !storePriceText.isNullOrBlank() -> storePriceText
-        plan.playEligible -> "Price not configured"
+        plan.playEligible && selectedEntry?.productType == ProductType.SUBS ->
+            (selectedPeriod.replaceFirstChar { it.uppercase() } + ": " + fallbackUsd)
+        plan.playEligible -> fallbackUsd
         else -> displayPrices.joinToString(" • ") { (period, value) ->
             val numeric = value.toDoubleOrNull()
             val shown = numeric?.let { String.format(java.util.Locale.US, "₦%,.2f", it) }
                 ?: value.takeIf { it.contains("₦") }
-                ?: "Price not configured"
+                ?: fallbackUsd
             period.replaceFirstChar { it.uppercase() } + ": " + shown
-        }.ifBlank { "Price not configured" }
+        }.ifBlank { fallbackUsd }
     }
     val truthGuard = plan.module.equals("truthguard", ignoreCase = true)
     val tierContainer = when (plan.id) {

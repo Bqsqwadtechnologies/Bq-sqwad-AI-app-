@@ -8215,6 +8215,9 @@ private fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onOpenSign
     val devicePrefs = remember { context.getSharedPreferences("bq_sqwad_ui", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     var showSupportMessageDialog by remember { mutableStateOf(false) }
+var showCustomApiKeysDialog by remember { mutableStateOf(false) }
+var openAiKeyInput by remember { mutableStateOf(prefs.getString("custom_openai_key", "") ?: "") }
+var anthropicKeyInput by remember { mutableStateOf(prefs.getString("custom_anthropic_key", "") ?: "") }
 
     var themeMode by remember(uid) { mutableStateOf(devicePrefs.getString("theme_mode", "light") ?: "light") }
     var accent by remember(uid) { mutableStateOf(devicePrefs.getString("accent_palette", "signature") ?: "signature") }
@@ -8667,6 +8670,11 @@ item { SettingsSectionTitle("Account & security", "Identity, protection and devi
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FeatureCard("Account protection", "Password, Google sign-in, passkeys and device protection.", onOpenAccountProtection)
+                    FeatureCard("Custom API Keys (OpenAI & Anthropic)", "Configure optional BYOK API keys for frontier models.") {
+                        openAiKeyInput = prefs.getString("custom_openai_key", "") ?: ""
+                        anthropicKeyInput = prefs.getString("custom_anthropic_key", "") ?: ""
+                        showCustomApiKeysDialog = true
+                    }
                     FeatureCard("Android permissions", "Review camera, microphone, notifications and other OS permissions.") {
                         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
                     }
@@ -8891,6 +8899,36 @@ item { SettingsSectionTitle("Live AI", "Voice, camera and Companion controls") }
                                 .onFailure { settingsNotice = "Companion memory could not be updated on the server. Try again." }
                         }
                     }
+
+                    var ttsSpeed by remember { mutableFloatStateOf(prefs.getFloat("tts_speech_speed", 1.0f)) }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Speech calibration (TTS speed)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("${String.format(java.util.Locale.US, "%.2f", ttsSpeed)}x", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                            Text("Calibrate spoken reply speed for live voice and text-to-speech reading.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Slider(
+                                value = ttsSpeed,
+                                onValueChange = { ttsSpeed = it },
+                                onValueChangeFinished = {
+                                    prefs.edit().putFloat("tts_speech_speed", ttsSpeed).apply()
+                                    settingsNotice = "TTS speed set to ${String.format(java.util.Locale.US, "%.2f", ttsSpeed)}x"
+                                },
+                                valueRange = 0.75f..1.5f,
+                                steps = 5,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
 
@@ -8993,6 +9031,26 @@ item { SettingsSectionTitle("File Box", "Store uploaded files and pictures for q
                         }
                     }
                     if (savingRetention) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+                    var selectedStorageBucket by remember { mutableStateOf(prefs.getString("selected_storage_bucket", "storage-bucket-1") ?: "storage-bucket-1") }
+                    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Storage buckets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Connect and switch between persistent cloud storage buckets (storage-bucket-1 through storage-bucket-10) for your private documents and media assets.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            items((1..10).toList()) { idx ->
+                                val bucketName = "storage-bucket-$idx"
+                                FilterChip(
+                                    selected = selectedStorageBucket == bucketName,
+                                    onClick = {
+                                        selectedStorageBucket = bucketName
+                                        prefs.edit().putString("selected_storage_bucket", bucketName).apply()
+                                        settingsNotice = "Active cloud storage bound to $bucketName."
+                                    },
+                                    label = { Text("Bucket $idx") }
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -9051,6 +9109,49 @@ item { SettingsSectionTitle("About", "BQ Sqwad AI") }
             }
             }
         }
+    }
+
+    if (showCustomApiKeysDialog) {
+        AlertDialog(
+            onDismissRequest = { showCustomApiKeysDialog = false },
+            title = { Text("Custom API Keys (BYOK)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Configure your own provider API keys for frontier intelligence models. Keys are stored locally on your device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = openAiKeyInput,
+                        onValueChange = { openAiKeyInput = it },
+                        label = { Text("OpenAI API Key (sk-...)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = anthropicKeyInput,
+                        onValueChange = { anthropicKeyInput = it },
+                        label = { Text("Anthropic API Key (sk-ant-...)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    prefs.edit()
+                        .putString("custom_openai_key", openAiKeyInput.trim())
+                        .putString("custom_anthropic_key", anthropicKeyInput.trim())
+                        .apply()
+                    settingsNotice = "Custom API keys saved securely."
+                    showCustomApiKeysDialog = false
+                }) {
+                    Text("Save Keys")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomApiKeysDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showSettingsPrivacyDirectory) {

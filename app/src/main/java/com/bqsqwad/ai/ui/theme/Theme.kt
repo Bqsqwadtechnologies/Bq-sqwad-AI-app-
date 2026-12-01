@@ -110,11 +110,12 @@ private fun darkPalette(primary: Color, mode: String): ThemePalette {
         )
         else -> ThemePalette(
             primary, Color(0xFF9BB9D8), Color(0xFF74D7D1),
-            if (key == "amoled") Color.Black else Color(0xFF070A10),
-            Color.Black,
-            Color(0xFF0D1119),
-            Color(0xFF121824),
-            Color(0xFF161F2E), Color(0xFFF1F5F9), Color(0xFFB9C4D1), Color(0xFF4A5666)
+            Color(0xFF000000), // Pure black background (#000000)
+            Color(0xFF111114), // Dark charcoal card surface (#111114)
+            Color(0xFF18181B), // Dark charcoal surface high (#18181b)
+            Color(0xFF202024), // Dark charcoal surface highest
+            Color(0xFF27272A), // Subtle zinc border/outline (#27272a)
+            Color(0xFFF1F5F9), Color(0xFFB9C4D1), Color(0xFF27272A)
         )
     }
 }

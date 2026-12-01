@@ -139,10 +139,15 @@ class ChatApiClient(
                 if (cause != null) connection.disconnect()
             }
 
+            val defaultModel = when {
+                capability == "coding" || capability == "tools" || capability == "tool_dispatch" -> "bq-codron"
+                capability == "email" -> "bq-7-star"
+                else -> "gpt-6-luna"
+            }
             try {
                 val requestPayload = WebsiteChatProtocol.request(
                     message = message,
-                    modelKey = modelKey ?: "bq-7-star",
+                    modelKey = modelKey ?: defaultModel,
                     requestId = idempotencyKey,
                     mode = if (capability != "chat") capability else null
                 )
@@ -277,7 +282,7 @@ class ChatApiClient(
                 ChatReply(
                     text = if (finalText.isBlank() && stream.imageUrl != null) "Image generated." else finalText,
                     providerId = null,
-                    modelId = modelKey ?: "bq-7-star",
+                    modelId = modelKey ?: defaultModel,
                     creditsCharged = stream.creditsCharged,
                     billingStatus = stream.billingStatus,
                     balanceAfter = stream.balanceAfter,
