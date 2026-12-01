@@ -4258,6 +4258,8 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                                 modifier = Modifier.padding(vertical = 4.dp),
                                 aspect = 1f
                             )
+                        } else if (!m.mine && (m.text == "Thinking…" || m.text.isBlank())) {
+                            BqGeneratingIndicator(modifier = Modifier.padding(vertical = 4.dp))
                         } else {
                             val isErrorMessage = !m.mine && (
                                 m.text.startsWith("Network error:", ignoreCase = true) ||

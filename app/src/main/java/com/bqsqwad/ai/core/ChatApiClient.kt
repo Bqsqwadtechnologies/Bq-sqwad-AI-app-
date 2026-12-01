@@ -86,74 +86,17 @@ class ChatApiClient(
         onTaskStarted: (Long) -> Unit = {},
         onPhase: (String) -> Unit = {},
         onTaskEnded: () -> Unit = {}
-    ): ChatReply = withFriendlyNetworkErrors {
-        withTimeout(120000) { withContext(Dispatchers.IO) {
-            val token = authToken()
-            val idempotencyKey = UUID.randomUUID().toString()
-            val connection = (URL("$baseUrl/ai").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 15000
-                readTimeout = 120000
-                doInput = true
-                doOutput = true
-                setRequestProperty("Authorization", "Bearer $token")
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Idempotency-Key", idempotencyKey)
-            }
-            connection.outputStream.use {
-                it.write(JSONObject().apply {
-                    put("capability", capability)
-                    put("message", message)
-                    if (!system.isNullOrBlank()) put("system", system)
-                    if (!modelRegistryId.isNullOrBlank()) put("modelRegistryId", modelRegistryId)
-                    if (!modelKey.isNullOrBlank()) put("modelKey", modelKey)
-                }.toString().toByteArray())
-            }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val body = runCatching { JSONObject(raw) }.getOrNull()
-            if (status !in 200..299) {
-                val serverError = body?.optString("error").orEmpty().lowercase()
-                val friendly = when {
-                    status >= 500 || serverError == "route_not_migrated" || serverError == "service_temporarily_unavailable" ->
-                        "BQ Sqwad AI is experiencing a temporary issue. The BQ Sqwad AI team is working on it. Please try again shortly."
-                    status == 401 || serverError.contains("auth") ->
-                        "Please sign in again to continue."
-                    status == 402 || serverError.contains("credit") ->
-                        "Your current usage allowance is unavailable for this request. Review plans and billing to continue."
-                    status == 403 || serverError.contains("consent") ->
-                        "Please review and accept the required BQ Sqwad AI terms to continue."
-                    status == 429 || serverError.contains("rate_limited") ->
-                        "BQ Sqwad AI is busy right now. Please wait a moment and try again."
-                    serverError.contains("purchased_credits_required") ->
-                        "This model is available with purchased credits."
-                    serverError.contains("model_unavailable") ->
-                        "That model is not available right now."
-                    else -> "BQ Sqwad AI couldn't complete that request. Please try again."
-                }
-                throw IllegalStateException(friendly)
-            }
-            if (body == null) {
-                throw IllegalStateException("BQ Sqwad AI received an unexpected response. The BQ Sqwad AI team is working on it.")
-            }
-            body.optJSONObject("redirect")?.let { redirect ->
-                WorkspaceRedirectStore.publish(redirect)
-                connection.disconnect()
-                throw WorkspaceRedirectException()
-            }
-            val text = body.optString("text").trim()
-            if (text.isBlank()) throw IllegalStateException("The AI service returned an empty response.")
-            ChatReply(
-                text = text,
-                providerId = body.optString("providerId").takeIf { it.isNotBlank() },
-                modelId = body.optString("modelId").takeIf { it.isNotBlank() },
-                creditsCharged = body.optDouble("creditsCharged", 0.0),
-                billingStatus = body.optString("billingStatus").takeIf { it.isNotBlank() && it != "null" },
-                imageUrl = body.optString("imageUrl").takeIf { it.isNotBlank() && it != "null" },
-                imageBase64 = body.optString("imageBase64").takeIf { it.isNotBlank() && it != "null" }
-            )
-        } } }
+    ): ChatReply = streamMessage(
+        message = message,
+        capability = capability,
+        onDelta = {},
+        system = system,
+        modelRegistryId = modelRegistryId,
+        modelKey = modelKey,
+        onTaskStarted = onTaskStarted,
+        onPhase = onPhase,
+        onTaskEnded = onTaskEnded
+    )
 
     @OptIn(InternalCoroutinesApi::class)
     suspend fun streamMessage(
@@ -173,7 +116,8 @@ class ChatApiClient(
         withContext(Dispatchers.IO) {
             val token = authToken()
             val idempotencyKey = UUID.randomUUID().toString()
-            val connection = (URL("$baseUrl/ai/stream").openConnection() as HttpURLConnection).apply {
+            val chatEndpoint = "${ApiConfig.websiteBaseUrl.trimEnd('/')}/api/chat"
+            val connection = (URL(chatEndpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
                 readTimeout = 120000
@@ -182,13 +126,11 @@ class ChatApiClient(
                 setRequestProperty("Accept", "text/event-stream")
                 setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("X-BQ-Client", "android")
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Idempotency-Key", idempotencyKey)
             }
 
-            // HttpURLConnection.readLine() is blocking and does not automatically stop
-            // when the calling coroutine is cancelled. Disconnect the socket as soon as
-            // the parent request is cancelled so the Stop button actually terminates IO.
             val requestJob = currentCoroutineContext()[Job]
             val cancellationHandle = requestJob?.invokeOnCompletion(
                 onCancelling = true,
@@ -198,15 +140,15 @@ class ChatApiClient(
             }
 
             try {
+                val requestPayload = WebsiteChatProtocol.request(
+                    message = message,
+                    modelKey = modelKey ?: "bq-7-star",
+                    requestId = idempotencyKey,
+                    mode = if (capability != "chat") capability else null
+                )
+
                 connection.outputStream.use {
-                    it.write(JSONObject().apply {
-                        put("capability", capability)
-                        put("message", message)
-                        put("conversationUsedConnectors", true)
-                        if (!system.isNullOrBlank()) put("system", system)
-                        if (!modelRegistryId.isNullOrBlank()) put("modelRegistryId", modelRegistryId)
-                        if (!modelKey.isNullOrBlank()) put("modelKey", modelKey)
-                    }.toString().toByteArray())
+                    it.write(requestPayload.toString().toByteArray())
                 }
 
                 val status = connection.responseCode
@@ -242,124 +184,69 @@ class ChatApiClient(
                     }
                     throw IllegalStateException("BQ Sqwad AI received an unexpected response. Please retry.")
                 }
-                val reader = connection.inputStream.bufferedReader()
-                val textBuilder = StringBuilder()
-                var providerId: String? = null
-                var modelId: String? = null
-                var creditsCharged = 0.0
-                var billingStatus: String? = null
-                var balanceAfter: Double? = null
-                var completedImageUrl: String? = null
-                var completedImageBase64: String? = null
-                var eventData = StringBuilder()
-                var eventName = "message"
-                var completed = false
 
-                fun processEvent(data: String, event: String) {
-                    val trimmed = data.trim()
-                    if (trimmed.isEmpty() || trimmed == "[DONE]") return
-                    val json = runCatching { JSONObject(trimmed) }.getOrNull() ?: return
-                    if (event == "image" || json.optString("type") == "image") {
-                        val url = json.optString("url").takeIf { it.isNotBlank() && it != "null" }
-                        val b64 = json.optString("imageBase64").takeIf { it.isNotBlank() && it != "null" }
-                        completedImageUrl = url ?: completedImageUrl
-                        completedImageBase64 = b64 ?: completedImageBase64
-                        if (url != null || b64 != null) onImage(url.orEmpty(), b64)
-                        return
-                    }
-                    when (event) {
-                        // Main Chat intentionally has no separate "streaming response" status row.
-                        // Keep task timing/status callbacks for specialized capabilities only.
-                        "taskStarted" -> {
-                            if (capability != "chat") onTaskStarted(json.optLong("startedAt", System.currentTimeMillis()))
-                            return
-                        }
-                        "phase" -> {
-                            val label = json.optString("label").ifBlank { "Working" }
-                            if (capability != "chat" || label.contains("connector", ignoreCase = true) || label.contains("connected service", ignoreCase = true)) onPhase(label)
-                            return
-                        }
-                        "taskEnded" -> { onTaskEnded(); return }
-                    }
-                    when (json.optString("type")) {
-                        "delta" -> {
-                            val delta = json.optString("text")
-                            if (delta.isNotEmpty()) {
-                                textBuilder.append(delta)
-                                onDelta(delta)
-                            }
-                        }
-                        "replace" -> {
-                            val full = json.optString("text")
-                            if (full.isNotEmpty()) {
-                                textBuilder.setLength(0)
-                                textBuilder.append(full)
-                                onReplace(full)
-                            }
-                        }
-                        "completed" -> {
-                            providerId = json.optString("providerId").takeIf { it.isNotBlank() }
-                            modelId = json.optString("modelId").takeIf { it.isNotBlank() }
-                            creditsCharged = json.optDouble("creditsCharged", 0.0).coerceAtLeast(0.0)
-                            billingStatus = json.optString("billingStatus").takeIf { it.isNotBlank() && it != "null" }
-                            balanceAfter = if (json.has("balanceAfter") && !json.isNull("balanceAfter")) json.optDouble("balanceAfter").coerceAtLeast(0.0) else null
-                            completedImageUrl = json.optString("imageUrl").takeIf { it.isNotBlank() && it != "null" } ?: completedImageUrl
-                            completedImageBase64 = json.optString("imageBase64").takeIf { it.isNotBlank() && it != "null" } ?: completedImageBase64
-                            if (completedImageUrl != null || completedImageBase64 != null) onImage(completedImageUrl.orEmpty(), completedImageBase64)
-                            completed = true
-                        }
-                        "error" -> {
-                            // A late diagnostic can follow a completed provider response.
-                            // Do not turn a successfully delivered answer into a visible error.
-                            if (textBuilder.isNotBlank()) return
-                            val detail = json.optString("message").lowercase()
-                            val refCode = json.optString("refCode").takeIf { it.matches(Regex("[A-Fa-f0-9]{8}")) }
-                            val errorCode = json.optString("message").take(80)
-                            val friendly = when {
-                                detail.contains("insufficient credits") || detail.contains("credit_balance") -> "Your current usage allowance is unavailable for this request. Review plans and billing to continue."
-                                detail.contains("consent") -> "Please review and accept the required BQ Sqwad AI terms to continue."
-                                detail.contains("rate_limited") -> "BQ Sqwad AI is busy right now. Please wait a moment and try again."
-                                else -> "BQ Sqwad AI is experiencing a temporary issue. The BQ Sqwad AI team is working on it."
-                            }
-                            throw IllegalStateException(friendly + (refCode?.let { " refCode=$it" } ?: "") + " errorCode=$errorCode")
-                        }
-                    }
-                }
+                val stream = WebsiteChatStream()
+                val reader = connection.inputStream.bufferedReader()
+                var eventData = StringBuilder()
 
                 try {
                     while (true) {
                         currentCoroutineContext().ensureActive()
                         val line = reader.readLine() ?: break
                         if (line.isEmpty()) {
-                            processEvent(eventData.toString(), eventName)
+                            val trimmed = eventData.toString().trim()
+                            if (trimmed.isNotEmpty() && trimmed != "[DONE]") {
+                                val json = runCatching { JSONObject(trimmed) }.getOrNull()
+                                if (json != null) {
+                                    stream.accept(
+                                        event = json,
+                                        onDelta = onDelta,
+                                        onImage = onImage,
+                                        onTaskStarted = onTaskStarted,
+                                        onPhase = onPhase,
+                                        onTaskEnded = onTaskEnded
+                                    )
+                                }
+                            }
                             eventData = StringBuilder()
-                            eventName = "message"
-                        } else if (line.startsWith("event:")) {
-                            eventName = line.removePrefix("event:").trim().ifBlank { "message" }
                         } else if (line.startsWith("data:")) {
                             if (eventData.isNotEmpty()) eventData.append('\n')
                             eventData.append(line.removePrefix("data:").trimStart())
                         }
                     }
-                    if (eventData.isNotEmpty()) processEvent(eventData.toString(), eventName)
+                    val remaining = eventData.toString().trim()
+                    if (remaining.isNotEmpty() && remaining != "[DONE]") {
+                        val json = runCatching { JSONObject(remaining) }.getOrNull()
+                        if (json != null) {
+                            stream.accept(
+                                event = json,
+                                onDelta = onDelta,
+                                onImage = onImage,
+                                onTaskStarted = onTaskStarted,
+                                onPhase = onPhase,
+                                onTaskEnded = onTaskEnded
+                            )
+                        }
+                    }
                 } catch (e: IOException) {
                     currentCoroutineContext().ensureActive()
-                    if (textBuilder.isBlank()) throw e
+                    if (stream.text.isBlank() && stream.imageUrl == null) throw e
                 }
 
-                if (!completed && textBuilder.isBlank()) throw IllegalStateException("AI streaming ended before completion.")
-                val finalText = textBuilder.toString().trim()
-                if (finalText.isBlank()) throw IllegalStateException("AI service returned no text.")
+                val finalText = stream.text.toString().trim()
+                if (finalText.isBlank() && stream.imageUrl == null) {
+                    throw IllegalStateException("AI service returned no text.")
+                }
 
                 ChatReply(
-                    text = finalText,
-                    providerId = providerId,
-                    modelId = modelId,
-                    creditsCharged = creditsCharged,
-                    billingStatus = billingStatus,
-                    balanceAfter = balanceAfter,
-                    imageUrl = completedImageUrl,
-                    imageBase64 = completedImageBase64
+                    text = if (finalText.isBlank() && stream.imageUrl != null) "Image generated." else finalText,
+                    providerId = null,
+                    modelId = modelKey ?: "bq-7-star",
+                    creditsCharged = stream.creditsCharged,
+                    billingStatus = stream.billingStatus,
+                    balanceAfter = stream.balanceAfter,
+                    imageUrl = stream.imageUrl,
+                    imageBase64 = null
                 )
             } finally {
                 cancellationHandle?.dispose()
