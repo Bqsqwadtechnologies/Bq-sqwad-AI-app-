@@ -31,7 +31,7 @@
 - `WorkspaceAccessSnapshot` — used by MainShell to gate workspace navigation from server catalog + verified entitlements + server Admin Test Mode.
 
 ### Deliberate architecture
-- Workspace-specific screens are routed through `WorkspaceScreen`; Organization AI / Studio, Business AI, Learning Studio, TruthGuard AI, Life Matters, Personal Intelligence, Companion, Live Camera and Live Voice each have their own workspace implementation.
+- Workspace-specific screens are routed through `WorkspaceScreen`; Organization AI / Studio, Business AI, Learning Studio, TruthGuard AI, AI Life Mathis, Personal Intelligence, Companion, Live Camera and Live Voice each have their own workspace implementation.
 - Advanced capabilities remain selectable from Main Chat rather than requiring a separate Advanced AI workspace.
 
 ## Runtime verification boundary

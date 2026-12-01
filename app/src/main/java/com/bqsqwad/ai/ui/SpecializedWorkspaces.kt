@@ -712,7 +712,7 @@ Provide thoughtful, grounded guidance formatted cleanly as:
                             }
                         }
                         Text(
-                            text = "Life Matters",
+                            text = "AI Life Mathis",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )

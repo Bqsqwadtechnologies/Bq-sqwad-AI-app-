@@ -215,7 +215,7 @@ Not yet verified in this environment: signed APK/AAB build, physical-device came
 - Added OkHttp only because the native realtime WebSocket transport requires it.
 - No workflow was triggered.
 
-## Phase 6 — Personal / Life Matters / Learning Studio
+## Phase 6 — Personal / AI Life Mathis / Learning Studio
 - Workspace requests now use distinct backend capabilities: `personal_intelligence`, `life_matters`, and `learning_studio`.
 - Personal Intelligence loads server-backed memory and exposes the memory enable/disable control.
 - Workspace execution remains behind server capability/entitlement/credit controls.

@@ -30,7 +30,7 @@ object NativeFeatureRegistry {
         NativeFeatureEntry("ai_live_camera", "AI Live Camera", "Live visual understanding and supported screen analysis.", Workspace.CAMERA, false, true),
         NativeFeatureEntry("live_voice_ai", "Live Voice AI", "Real-time voice conversation with interruption support.", Workspace.VOICE, false, true),
         NativeFeatureEntry("personal_intelligence", "Personal Intelligence", "Planning, organization and permission-based personal intelligence.", Workspace.PERSONAL, false, true),
-        NativeFeatureEntry("life_matters", "Life Matters", "Practical guidance, routines and planning.", Workspace.LIFE, false, true),
+        NativeFeatureEntry("life_matters", "AI Life Mathis", "Practical guidance, routines and planning.", Workspace.LIFE, false, true),
         NativeFeatureEntry("ai_companion", "AI Companion", "Companion conversation, memory and check-ins.", Workspace.COMPANION, false, true),
         NativeFeatureEntry("learning_studio", "Learning Studio", "Subjects, tutoring, lessons and revision.", Workspace.LEARNING, false, true),
         NativeFeatureEntry("business_ai", "Business AI", "Business assistants, knowledge, CRM and automation.", Workspace.BUSINESS, false, true),

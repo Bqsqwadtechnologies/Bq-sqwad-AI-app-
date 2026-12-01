@@ -18,7 +18,7 @@
 | AI Live Camera | Live camera preview, sampled-frame analysis, activity log, supported device actions |
 | Live Voice AI | Voice sessions, interruption, microphone/output state, transcript |
 | TruthGuard AI | Claim checks, verdict/confidence, cited evidence, source reliability, bias signals, plan-gated deep checks, history |
-| Life Matters | Planning, goals, routines, tasks, practical next steps |
+| AI Life Mathis | Planning, goals, routines, tasks, practical next steps |
 | AI Companion | Persona, conversation continuity, check-ins, preferences and memory controls |
 | Learning Studio | Subjects, tutor, lessons, homework support, revision, quizzes and progress |
 | Business AI | Assistants, knowledge, conversations, leads/CRM, inbox, channels, playbooks, analytics and tool connections |

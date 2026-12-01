@@ -5474,7 +5474,7 @@ private fun featurePrivacyHeading(w: Workspace): String = when (w) {
     Workspace.CAMERA -> "AI Live Camera"
     Workspace.VOICE -> "Live Voice AI"
     Workspace.PERSONAL -> "Personal Intelligence"
-    Workspace.LIFE -> "Life Matters"
+    Workspace.LIFE -> "AI Life Mathis"
     Workspace.COMPANION -> "AI Companion"
     Workspace.LEARNING -> "Learning Studio"
     Workspace.BUSINESS -> "Business AI"
@@ -6153,7 +6153,7 @@ private fun AiTaskWorkspace(
     val quickPrompts = when (title) {
         "TruthGuard AI" -> listOf("Check this claim", "Compare the strongest sources", "Find missing context")
         "Learning Studio" -> listOf("Teach me this topic", "Quiz me", "Build a study plan")
-        "Life Matters" -> listOf("Help me plan today", "Organize my priorities", "Help me think through a decision")
+        "AI Life Mathis", "Life Mathis", "Life Matters" -> listOf("Help me plan today", "Organize my priorities", "Help me think through a decision")
         "Personal Intelligence" -> listOf("Review my goals", "Organize my plans", "Summarize what matters")
         "Frontier Lab" -> listOf("Explore this idea", "Design a prototype", "Analyze the trade-offs")
         else -> listOf("Explain this clearly", "Create a step-by-step plan", "Summarize the key points")
