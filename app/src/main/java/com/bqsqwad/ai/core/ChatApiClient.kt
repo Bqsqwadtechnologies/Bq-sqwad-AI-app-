@@ -106,6 +106,8 @@ class ChatApiClient(
         system: String? = null,
         modelRegistryId: String? = null,
         modelKey: String? = null,
+        persona: String? = null,
+        personality: String? = null,
         onTaskStarted: (Long) -> Unit = {},
         onPhase: (String) -> Unit = {},
         onReplace: (String) -> Unit = {},
@@ -149,7 +151,9 @@ class ChatApiClient(
                     message = message,
                     modelKey = modelKey ?: defaultModel,
                     requestId = idempotencyKey,
-                    mode = if (capability != "chat") capability else null
+                    mode = if (capability != "chat") capability else null,
+                    persona = persona,
+                    personality = personality
                 )
 
                 connection.outputStream.use {

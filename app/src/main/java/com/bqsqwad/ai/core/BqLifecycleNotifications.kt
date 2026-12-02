@@ -332,7 +332,7 @@ object BqLifecycleNotifications {
         }
     }
 
-    private fun cancelInactivityReminder(context: Context) {
+    fun cancelInactivityReminder(context: Context) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(context, BqInactivityReminderReceiver::class.java)
         val pending = PendingIntent.getBroadcast(

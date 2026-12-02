@@ -91,7 +91,7 @@ fun ModelSelector(
     }
 
     val selected = models.firstOrNull { it.modelKey == selectedKey } ?: models.firstOrNull()
-        ?: PublicModelUi("bq-7-star", "BQ-7-Star", "star-spark", "Flagship everyday intelligence for reasoning, analysis, and creation", 1, false, null)
+        ?: PublicModelUi("bq-7-star", "BQ-7-Star", "star-spark", "Fast everyday intelligence", 1, false, null)
 
     Surface(
         modifier = modifier.clickable { open = true },

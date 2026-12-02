@@ -41,6 +41,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bqsqwad.ai.core.WorkspaceApiClient
+import com.bqsqwad.ai.core.ChatApiClient
+import com.bqsqwad.ai.core.PlayBillingClient
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import android.os.Build
 import com.bqsqwad.ai.core.LongPasteAttachment
 import com.bqsqwad.ai.core.PastedTextFile
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -76,6 +81,41 @@ private data class CompanionPlan(
 fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* handled by OS */ }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val activity = context as? Activity
+    var billing by remember { mutableStateOf<PlayBillingClient?>(null) }
+    DisposableEffect(activity) {
+        if (activity != null) {
+            val manager = PlayBillingClient(activity, onPurchaseState = { state -> notice = state.message })
+            billing = manager
+            manager.start()
+            onDispose { manager.close() }
+        } else {
+            onDispose { }
+        }
+    }
+
+    val onSubscribePlan: (CompanionPlan) -> Unit = { plan ->
+        val mgr = billing
+        if (mgr != null && mgr.isReady()) {
+            val res = mgr.launchPurchase(plan.id)
+            if (res == null) onOpenPlans()
+        } else {
+            onOpenPlans()
+        }
+    }
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showControlsDrawer by remember { mutableStateOf(false) }
@@ -307,28 +347,73 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
         busy = true
         notice = null
 
+        val assistantPlaceholder = CompanionMessage(
+            fromUser = false,
+            text = "",
+            assistantName = "Goodshina",
+            timestamp = timeFormatter.format(Date())
+        )
+        messages.add(assistantPlaceholder)
+        val assistantIdx = messages.lastIndex
+
         scope.launch {
+            val accumulated = java.lang.StringBuilder()
+            var streamedOk = false
             runCatching {
-                WorkspaceApiClient().companionChat(trimmed, personality, webSearchEnabled)
+                ChatApiClient().streamMessage(
+                    message = trimmed,
+                    capability = "companion",
+                    persona = "companion",
+                    personality = personality,
+                    onDelta = { delta ->
+                        accumulated.append(delta)
+                        if (assistantIdx in 0..messages.lastIndex) {
+                            messages[assistantIdx] = messages[assistantIdx].copy(
+                                text = accumulated.toString(),
+                                assistantName = "Goodshina"
+                            )
+                        }
+                    }
+                )
             }.onSuccess { reply ->
-                val answer = reply.optString("text").ifBlank { reply.optString("answer") }
-                val isCached = reply.optBoolean("cached", false)
-                val assistantName = reply.optString("assistantName").ifBlank { "Goodshina" }
-                if (answer.isNotBlank()) {
-                    messages.add(
-                        CompanionMessage(
-                            fromUser = false,
-                            text = answer,
-                            isCached = isCached,
-                            assistantName = assistantName,
-                            timestamp = timeFormatter.format(Date())
+                val finalAnswer = accumulated.toString().ifBlank { reply.text }
+                if (finalAnswer.isNotBlank()) {
+                    streamedOk = true
+                    if (assistantIdx in 0..messages.lastIndex) {
+                        messages[assistantIdx] = messages[assistantIdx].copy(
+                            text = finalAnswer,
+                            assistantName = "Goodshina"
                         )
-                    )
-                } else {
-                    notice = "Goodshina returned an empty response. Please try again."
+                    }
                 }
             }.onFailure {
-                notice = safeUserFacingIssue(it, "AI Companion response failed. Please retry.")
+                // Fallback to WorkspaceApiClient if SSE fails
+            }
+
+            if (!streamedOk) {
+                runCatching {
+                    WorkspaceApiClient().companionChat(trimmed, personality, webSearchEnabled)
+                }.onSuccess { fallbackReply ->
+                    val answer = fallbackReply.optString("text").ifBlank { fallbackReply.optString("answer") }
+                    val isCached = fallbackReply.optBoolean("cached", false)
+                    val assistantName = fallbackReply.optString("assistantName").ifBlank { "Goodshina" }
+                    if (answer.isNotBlank()) {
+                        if (assistantIdx in 0..messages.lastIndex) {
+                            messages[assistantIdx] = messages[assistantIdx].copy(
+                                text = answer,
+                                isCached = isCached,
+                                assistantName = assistantName,
+                                timestamp = timeFormatter.format(Date())
+                            )
+                        }
+                    } else {
+                        if (assistantIdx in 0..messages.lastIndex) messages.removeAt(assistantIdx)
+                        notice = "Goodshina returned an empty response. Please try again."
+                    }
+                }.onFailure { err ->
+                    if (assistantIdx in 0..messages.lastIndex) messages.removeAt(assistantIdx)
+                    notice = safeUserFacingIssue(err, "AI Companion response failed. Please retry.")
+                }
             }
             busy = false
         }
@@ -1262,7 +1347,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
 
                                 if (!isCurrent) {
                                     Button(
-                                        onClick = onOpenPlans,
+                                        onClick = { onSubscribePlan(plan) },
                                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                                         shape = RoundedCornerShape(10.dp)
                                     ) {

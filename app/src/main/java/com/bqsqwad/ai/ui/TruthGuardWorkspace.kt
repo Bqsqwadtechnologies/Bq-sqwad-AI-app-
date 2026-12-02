@@ -229,7 +229,23 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
             }
         }
 
-        item { TruthGuardPlanStrip(plans, activePlanId, isAdmin, onOpenPlans) }
+        item {
+            TruthGuardPlanStrip(
+                plans = plans,
+                activePlanId = activePlanId,
+                isAdmin = isAdmin,
+                onSubscribePlan = { plan ->
+                    val mgr = billing
+                    if (mgr != null && mgr.isReady()) {
+                        val res = mgr.launchPurchase(plan.productId ?: plan.id)
+                        if (res == null) onOpenPlans()
+                    } else {
+                        onOpenPlans()
+                    }
+                },
+                onOpenPlans = onOpenPlans
+            )
+        }
 
         // Input Card
         item {
@@ -616,7 +632,13 @@ private fun parseTruthGuardPlans(body: JSONObject): List<TruthGuardPlan> {
 }
 
 @Composable
-private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: String, isAdmin: Boolean, onOpenPlans: () -> Unit) {
+private fun TruthGuardPlanStrip(
+    plans: List<TruthGuardPlan>,
+    activePlanId: String,
+    isAdmin: Boolean,
+    onSubscribePlan: (TruthGuardPlan) -> Unit = {},
+    onOpenPlans: () -> Unit
+) {
     if (plans.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("TruthGuard plans", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -640,7 +662,7 @@ private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: Strin
                     }
                     if (limitText.isNotBlank()) Text(limitText, style = MaterialTheme.typography.labelSmall)
                     if (plan.trialEligible && plan.trialDays > 0) Text(plan.trialDays.toString() + "-day free trial", style = MaterialTheme.typography.labelMedium)
-                    if (!active && !isAdmin && plan.playEligible) TextButton(onClick = onOpenPlans) { Text("Subscribe to Plan") }
+                    if (!active && !isAdmin && plan.playEligible) TextButton(onClick = { onSubscribePlan(plan) }) { Text("Subscribe to Plan") }
                 }
             }
         }

@@ -28,6 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import android.app.Activity
+import com.bqsqwad.ai.core.PlayBillingClient
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -106,6 +109,19 @@ fun TeamWorkspaceScreen(
     onOpenPlans: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val activity = context as? Activity
+    var billing by remember { mutableStateOf<PlayBillingClient?>(null) }
+    DisposableEffect(activity) {
+        if (activity != null) {
+            val manager = PlayBillingClient(activity, onPurchaseState = { state -> statusNotice = state.message })
+            billing = manager
+            manager.start()
+            onDispose { manager.close() }
+        } else {
+            onDispose { }
+        }
+    }
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     var showTeamDetails by remember { mutableStateOf(screenWidthDp >= 600) }
     var teamName by remember { mutableStateOf(username) }
@@ -1304,7 +1320,14 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                 Button(
                     onClick = {
                         showTopupDialog = false
-                        onOpenPlans()
+                        val mgr = billing
+                        if (mgr != null && mgr.isReady()) {
+                            val res = mgr.launchPurchase("team_credits_pack")
+                                ?: mgr.launchPurchase("credits_tier_1")
+                            if (res == null) onOpenPlans()
+                        } else {
+                            onOpenPlans()
+                        }
                     }
                 ) {
                     Text("Buy Credits via Store")

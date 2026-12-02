@@ -8329,6 +8329,9 @@ var anthropicKeyInput by remember { mutableStateOf(prefs.getString("custom_byok_
     var companionMemory by remember(uid) { mutableStateOf(prefs.getBoolean("companion_memory", true)) }
     var truthGuardSources by remember(uid) { mutableStateOf(prefs.getBoolean("truthguard_sources", true)) }
     var notifications by remember(uid) { mutableStateOf(prefs.getBoolean("notifications_enabled", true)) }
+    var companionDailyCheckins by remember(uid) { mutableStateOf(prefs.getBoolean("companion_checkins_enabled", true)) }
+    var learningStudioStreaks by remember(uid) { mutableStateOf(prefs.getBoolean("learning_streaks_enabled", true)) }
+    var billingSubscriptions by remember(uid) { mutableStateOf(prefs.getBoolean("billing_subscriptions_enabled", true)) }
     var mutedNotificationKinds by remember(uid) { mutableStateOf<Set<String>>(emptySet()) }
     val notificationKinds = remember {
         listOf(
@@ -9065,6 +9068,35 @@ item { SettingsSectionTitle("Notifications", "Stay informed without losing contr
                         }
                     }
                     notificationStatus?.let { Text(it, color = if (it.startsWith("Notification preferences could not")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+
+                    Text("Notification categories (default ON once granted):", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    SettingsToggleCard(
+                        "Companion Daily Check-ins",
+                        "Daily mindful reflection and morning greeting.",
+                        companionDailyCheckins
+                    ) { enabled ->
+                        companionDailyCheckins = enabled
+                        putBoolean("companion_checkins_enabled", enabled)
+                        if (!enabled) {
+                            runCatching { com.bqsqwad.ai.core.BqLifecycleNotifications.cancelInactivityReminder(context) }
+                        }
+                    }
+                    SettingsToggleCard(
+                        "Learning Studio Streaks",
+                        "Study reminders for active learner profiles.",
+                        learningStudioStreaks
+                    ) { enabled ->
+                        learningStudioStreaks = enabled
+                        putBoolean("learning_streaks_enabled", enabled)
+                    }
+                    SettingsToggleCard(
+                        "Billing & Subscriptions",
+                        "Subscription renewal and credit balance alerts.",
+                        billingSubscriptions
+                    ) { enabled ->
+                        billingSubscriptions = enabled
+                        putBoolean("billing_subscriptions_enabled", enabled)
+                    }
                     Text("Mute individual categories on every signed-in device:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     notificationKinds.forEach { (kind, label) ->
                         SettingsToggleCard(

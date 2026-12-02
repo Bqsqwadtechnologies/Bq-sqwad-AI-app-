@@ -5,7 +5,14 @@ import org.json.JSONObject
 
 /** Native adapter for the SSE UI-message stream consumed by the BQ Sqwad AI website. */
 internal object WebsiteChatProtocol {
-    fun request(message: String, modelKey: String?, requestId: String, mode: String? = null): JSONObject {
+    fun request(
+        message: String,
+        modelKey: String?,
+        requestId: String,
+        mode: String? = null,
+        persona: String? = null,
+        personality: String? = null
+    ): JSONObject {
         require(message.isNotBlank()) { "Enter a message before sending." }
 
         val textPart = JSONObject()
@@ -32,6 +39,12 @@ internal object WebsiteChatProtocol {
             .put("messages", JSONArray().put(userMessage)).apply {
                 if (!mode.isNullOrBlank()) {
                     put("mode", mode)
+                }
+                if (!persona.isNullOrBlank()) {
+                    put("persona", persona)
+                }
+                if (!personality.isNullOrBlank()) {
+                    put("personality", personality)
                 }
             }
     }
