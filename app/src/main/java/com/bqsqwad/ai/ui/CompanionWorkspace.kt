@@ -95,6 +95,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     }
 
     val activity = context as? Activity
+    var notice by remember { mutableStateOf<String?>(null) }
     var billing by remember { mutableStateOf<PlayBillingClient?>(null) }
     DisposableEffect(activity) {
         if (activity != null) {
@@ -130,7 +131,6 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     val inputBringIntoViewRequester = remember { BringIntoViewRequester() }
     var busy by remember { mutableStateOf(false) }
     var memoryEnabled by remember { mutableStateOf(true) }
-    var notice by remember { mutableStateOf<String?>(null) }
     var loadingAccess by remember { mutableStateOf(false) }
     var adminTestMode by remember { mutableStateOf(false) }
     var accessLoadedSuccessfully by remember { mutableStateOf(true) }

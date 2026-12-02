@@ -111,6 +111,7 @@ fun TeamWorkspaceScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val activity = context as? Activity
+    var statusNotice by remember { mutableStateOf<String?>(null) }
     var billing by remember { mutableStateOf<PlayBillingClient?>(null) }
     DisposableEffect(activity) {
         if (activity != null) {

@@ -640,7 +640,7 @@ private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: Strin
                     }
                     if (limitText.isNotBlank()) Text(limitText, style = MaterialTheme.typography.labelSmall)
                     if (plan.trialEligible && plan.trialDays > 0) Text(plan.trialDays.toString() + "-day free trial", style = MaterialTheme.typography.labelMedium)
-                    if (!active && !isAdmin && plan.playEligible) TextButton(onClick = { onSubscribePlan(plan) }) { Text("Subscribe to Plan") }
+                    if (!active && !isAdmin && plan.playEligible) TextButton(onClick = onOpenPlans) { Text("Subscribe to Plan") }
                 }
             }
         }
