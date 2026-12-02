@@ -1,5 +1,8 @@
 package com.bqsqwad.ai.ui.chat
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -81,7 +84,19 @@ fun SettingsCreditsCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(onClick = onOpenPlans) { Text("Plans & top-up") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onOpenPlans) { Text("Plans & top-up") }
+                val context = LocalContext.current
+                TextButton(onClick = {
+                    val intent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/account/subscriptions?package=com.bqsqwad.ai.app")
+                    )
+                    context.startActivity(intent)
+                }) {
+                    Text("Manage subscription")
+                }
+            }
         }
     }
 }

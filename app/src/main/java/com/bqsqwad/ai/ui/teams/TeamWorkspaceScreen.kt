@@ -112,10 +112,16 @@ fun TeamWorkspaceScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     var statusNotice by remember { mutableStateOf<String?>(null) }
+    var refreshCounter by remember { mutableStateOf(0) }
     var billing by remember { mutableStateOf<PlayBillingClient?>(null) }
     DisposableEffect(activity) {
         if (activity != null) {
-            val manager = PlayBillingClient(activity, onPurchaseState = { state -> statusNotice = state.message })
+            val manager = PlayBillingClient(activity, onPurchaseState = { state ->
+                statusNotice = state.message
+                if (state.status == "success") {
+                    refreshCounter++
+                }
+            })
             billing = manager
             manager.start()
             onDispose { manager.close() }
@@ -271,7 +277,7 @@ fun TeamWorkspaceScreen(
         }
     }
 
-    LaunchedEffect(username) { load() }
+    LaunchedEffect(username, refreshCounter) { load() }
 
     // Lightweight poll for new messages
     LaunchedEffect(teamId, projectId, isActive) {
@@ -1322,8 +1328,15 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                     onClick = {
                         showTopupDialog = false
                         val mgr = billing
+                        val targetProductId = when (topupAmount) {
+                            100 -> "team_pack_100"
+                            200 -> "team_pack_200"
+                            500 -> "team_pack_500"
+                            else -> "team_pack_100"
+                        }
                         if (mgr != null && mgr.isReady()) {
-                            val res = mgr.launchPurchase("team_credits_pack")
+                            val res = mgr.launchPurchase(targetProductId)
+                                ?: mgr.launchPurchase("team_credits_pack")
                                 ?: mgr.launchPurchase("credits_tier_1")
                             if (res == null) onOpenPlans()
                         } else {

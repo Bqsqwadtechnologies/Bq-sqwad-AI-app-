@@ -182,6 +182,13 @@ class CoreTest {
         )
     }
 
+    @Test fun catalogCreditPacksIncludeCanonicalConsumablePacksAndAliases() {
+        assertEquals(
+            listOf("creditaddon25", "creditaddon50", "creditaddon100", "creditaddon200", "creditaddon500"),
+            orderCanonicalCreditPackIds(listOf("creditaddon500", "creditaddon25", "creditaddon100", "creditaddon50", "creditaddon200"))
+        )
+    }
+
     @Test fun catalogCategoryChipsScrollToTheFilteredSectionHeader() {
         assertEquals(28, catalogCategoryHeaderIndex(totalItemCount = 42, trailingItemCount = 5, planCount = 8))
         assertEquals(0, catalogCategoryHeaderIndex(totalItemCount = 2, trailingItemCount = 8, planCount = 5))

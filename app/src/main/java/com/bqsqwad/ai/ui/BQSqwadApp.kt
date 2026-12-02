@@ -8307,9 +8307,6 @@ private fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onOpenSign
     val devicePrefs = remember { context.getSharedPreferences("bq_sqwad_ui", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     var showSupportMessageDialog by remember { mutableStateOf(false) }
-var showCustomApiKeysDialog by remember { mutableStateOf(false) }
-var openAiKeyInput by remember { mutableStateOf(prefs.getString("custom_byok_primary_key", "") ?: "") }
-var anthropicKeyInput by remember { mutableStateOf(prefs.getString("custom_byok_secondary_key", "") ?: "") }
 
     var themeMode by remember(uid) { mutableStateOf(devicePrefs.getString("theme_mode", "light") ?: "light") }
     var accent by remember(uid) { mutableStateOf(devicePrefs.getString("accent_palette", "signature") ?: "signature") }
@@ -9213,50 +9210,7 @@ item { SettingsSectionTitle("About", "BQ Sqwad AI") }
         }
     }
 
-    if (showCustomApiKeysDialog) {
-        AlertDialog(
-            onDismissRequest = { showCustomApiKeysDialog = false },
-            title = { Text("Custom API Keys (BYOK)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Text("Configure your own provider API keys for frontier intelligence models. Keys are stored locally on your device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(
-                        value = openAiKeyInput,
-                        onValueChange = { openAiKeyInput = it },
-                        label = { Text("Primary API Key (sk-...)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = anthropicKeyInput,
-                        onValueChange = { anthropicKeyInput = it },
-                        label = { Text("Secondary API Key (sk-ant-...)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    prefs.edit()
-                        .putString("custom_byok_primary_key", openAiKeyInput.trim())
-                        .putString("custom_byok_secondary_key", anthropicKeyInput.trim())
-                        .apply()
-                    settingsNotice = "Custom API keys saved securely."
-                    showCustomApiKeysDialog = false
-                }) {
-                    Text("Save Keys")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCustomApiKeysDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    if (showSettingsPrivacyDirectory) {
+        if (showSettingsPrivacyDirectory) {
         ModalBottomSheet(onDismissRequest = { showSettingsPrivacyDirectory = false }) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Settings & Privacy", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)

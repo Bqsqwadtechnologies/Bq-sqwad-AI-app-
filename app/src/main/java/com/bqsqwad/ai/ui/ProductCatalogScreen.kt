@@ -66,8 +66,12 @@ private data class UserEntitlement(val id:String,val planId:String,val productId
 internal fun orderCanonicalCreditPackIds(ids: Iterable<String>): List<String> {
     val available = ids.toSet()
     return listOf(
-        "credit100", "credit250", "credit500", "credit1000",
-        "addon-credits-100", "addon-credits-200", "addon-credits-500"
+        "creditaddon25", "addon_credits_25", "addon-credits-25",
+        "creditaddon50", "addon_credits_50", "addon-credits-50",
+        "creditaddon100", "addon_credits_100", "addon-credits-100", "credit100",
+        "creditaddon200", "addon_credits_200", "addon-credits-200", "credit250",
+        "creditaddon500", "addon_credits_500", "addon-credits-500", "credit500",
+        "credit1000"
     ).filter { it in available }
 }
 
