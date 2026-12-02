@@ -229,23 +229,7 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
             }
         }
 
-        item {
-            TruthGuardPlanStrip(
-                plans = plans,
-                activePlanId = activePlanId,
-                isAdmin = isAdmin,
-                onSubscribePlan = { plan ->
-                    val mgr = billing
-                    if (mgr != null && mgr.isReady()) {
-                        val res = mgr.launchPurchase(plan.productId ?: plan.id)
-                        if (res == null) onOpenPlans()
-                    } else {
-                        onOpenPlans()
-                    }
-                },
-                onOpenPlans = onOpenPlans
-            )
-        }
+        item { TruthGuardPlanStrip(plans, activePlanId, isAdmin, onOpenPlans) }
 
         // Input Card
         item {
@@ -632,13 +616,7 @@ private fun parseTruthGuardPlans(body: JSONObject): List<TruthGuardPlan> {
 }
 
 @Composable
-private fun TruthGuardPlanStrip(
-    plans: List<TruthGuardPlan>,
-    activePlanId: String,
-    isAdmin: Boolean,
-    onSubscribePlan: (TruthGuardPlan) -> Unit = {},
-    onOpenPlans: () -> Unit
-) {
+private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: String, isAdmin: Boolean, onOpenPlans: () -> Unit) {
     if (plans.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("TruthGuard plans", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
