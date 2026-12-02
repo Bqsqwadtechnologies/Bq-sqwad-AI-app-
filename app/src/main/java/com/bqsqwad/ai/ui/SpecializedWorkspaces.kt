@@ -120,7 +120,6 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
                         .firstOrNull { activeIds.contains(it) } ?: "truthguardfree"
                 }
                 val catalogPlans = catalog.optJSONArray("plans") ?: org.json.JSONArray()
-                if (catalogPlans.length() == 0) throw IllegalStateException("TruthGuard catalog is unavailable.")
                 loadingPlan = false
                 scope.launch {
                     withTimeoutOrNull(5_000L) { runCatching { api.truthGuardHistory() }.getOrNull() }
@@ -606,6 +605,7 @@ You are BQ Sqwad AI Learning Studio. Teach step by step, check understanding, an
             minLines = 4,
             placeholder = { Text("What do you want to learn or practise?") }
         )
+        Text("Live web evidence search consumes credits", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = ::runLearning, enabled = goal.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
             Text(if (busy) "Preparing…" else "Start learning")
         }

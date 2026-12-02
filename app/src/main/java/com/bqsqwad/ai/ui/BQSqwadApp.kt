@@ -4397,12 +4397,104 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                                                             selectedImageMimeType = "image/png"
                                                             selectedImagePrompt = m.prompt.orEmpty()
                                                             selectedImageMessageId = m.id
-                                                            showImageViewer = true
+                                                            showImageActions = true
                                                         }.onFailure {
                                                             error = safeUserFacingIssue(it, "This image could not be opened.")
                                                         }
                                                     }
                                                 }
+                                            }
+                                        }
+                                        val hasAnyImage = m.attachments.any { !it.imageBase64.isNullOrBlank() } || !m.imageUrl.isNullOrBlank()
+                                        if (hasAnyImage) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                AssistChip(
+                                                    onClick = {
+                                                        val img = m.attachments.firstOrNull { !it.imageBase64.isNullOrBlank() }?.imageBase64
+                                                        if (!img.isNullOrBlank()) {
+                                                            selectedImageBase64 = img
+                                                            selectedImageMimeType = "image/png"
+                                                            selectedImagePrompt = m.prompt.orEmpty()
+                                                            selectedImageMessageId = m.id
+                                                            showImageViewer = true
+                                                        } else if (!m.imageUrl.isNullOrBlank()) {
+                                                            scope.launch {
+                                                                runCatching {
+                                                                    val enc = withContext(Dispatchers.IO) { downloadGeneratedImageBase64(m.imageUrl!!) }
+                                                                    selectedImageBase64 = enc
+                                                                    selectedImageMimeType = "image/png"
+                                                                    selectedImagePrompt = m.prompt.orEmpty()
+                                                                    selectedImageMessageId = m.id
+                                                                    showImageViewer = true
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    leadingIcon = { Icon(Icons.Default.Fullscreen, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                                    label = { Text("View", style = MaterialTheme.typography.labelSmall) }
+                                                )
+                                                AssistChip(
+                                                    onClick = {
+                                                        val img = m.attachments.firstOrNull { !it.imageBase64.isNullOrBlank() }?.imageBase64
+                                                        if (!img.isNullOrBlank()) {
+                                                            runCatching { saveGeneratedImage(context, img) }
+                                                                .onSuccess { error = "Image saved to Pictures/BQ Sqwad AI." }
+                                                                .onFailure { error = safeUserFacingIssue(it, "Could not save image.") }
+                                                        } else if (!m.imageUrl.isNullOrBlank()) {
+                                                            scope.launch {
+                                                                runCatching {
+                                                                    val enc = withContext(Dispatchers.IO) { downloadGeneratedImageBase64(m.imageUrl!!) }
+                                                                    saveGeneratedImage(context, enc)
+                                                                }.onSuccess { error = "Image saved to Pictures/BQ Sqwad AI." }
+                                                                 .onFailure { error = safeUserFacingIssue(it, "Could not save image.") }
+                                                            }
+                                                        }
+                                                    },
+                                                    leadingIcon = { Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                                    label = { Text("Save", style = MaterialTheme.typography.labelSmall) }
+                                                )
+                                                AssistChip(
+                                                    onClick = {
+                                                        val img = m.attachments.firstOrNull { !it.imageBase64.isNullOrBlank() }?.imageBase64
+                                                        if (!img.isNullOrBlank()) {
+                                                            runCatching { shareGeneratedImage(context, img) }
+                                                                .onFailure { error = safeUserFacingIssue(it, "Could not share image.") }
+                                                        } else if (!m.imageUrl.isNullOrBlank()) {
+                                                            scope.launch {
+                                                                runCatching {
+                                                                    val enc = withContext(Dispatchers.IO) { downloadGeneratedImageBase64(m.imageUrl!!) }
+                                                                    shareGeneratedImage(context, enc)
+                                                                }.onFailure { error = safeUserFacingIssue(it, "Could not share image.") }
+                                                            }
+                                                        }
+                                                    },
+                                                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                                    label = { Text("Share", style = MaterialTheme.typography.labelSmall) }
+                                                )
+                                                AssistChip(
+                                                    onClick = {
+                                                        val p = m.prompt ?: messages.getOrNull((messages.indexOf(m) - 1).coerceAtLeast(0))?.text.orEmpty()
+                                                        if (p.isNotBlank()) message = p
+                                                    },
+                                                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                                    label = { Text("Reuse", style = MaterialTheme.typography.labelSmall) }
+                                                )
+                                                AssistChip(
+                                                    onClick = {
+                                                        val img = m.attachments.firstOrNull { !it.imageBase64.isNullOrBlank() }?.imageBase64
+                                                        selectedImageBase64 = img
+                                                        selectedImageMimeType = "image/png"
+                                                        selectedImagePrompt = m.prompt.orEmpty()
+                                                        selectedImageMessageId = m.id
+                                                        showImageActions = true
+                                                    },
+                                                    leadingIcon = { Icon(Icons.Default.MoreHoriz, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                                    label = { Text("More", style = MaterialTheme.typography.labelSmall) }
+                                                )
                                             }
                                         }
                                     }
@@ -5682,7 +5774,7 @@ private fun FeatureHub(
     onHistory: () -> Unit,
     onWorkspace: (Workspace) -> Unit
 ) {
-    val visibleWorkspaces = Workspace.values().filter { it != Workspace.CHAT && it != Workspace.SEARCH }
+    val visibleWorkspaces = Workspace.values().filter { it != Workspace.CHAT && it != Workspace.SEARCH && it != Workspace.ORGANIZATION_STUDIO }
     val primary = listOf(
         Workspace.LEARNING,
         Workspace.TRUTH_GUARD,
@@ -8670,11 +8762,7 @@ item { SettingsSectionTitle("Account & security", "Identity, protection and devi
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FeatureCard("Account protection", "Password, Google sign-in, passkeys and device protection.", onOpenAccountProtection)
-                    FeatureCard("Custom API Keys (BYOK)", "Configure optional BYOK API keys for frontier models.") {
-                        openAiKeyInput = prefs.getString("custom_byok_primary_key", "") ?: ""
-                        anthropicKeyInput = prefs.getString("custom_byok_secondary_key", "") ?: ""
-                        showCustomApiKeysDialog = true
-                    }
+
                     FeatureCard("Android permissions", "Review camera, microphone, notifications and other OS permissions.") {
                         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
                     }
@@ -9032,25 +9120,7 @@ item { SettingsSectionTitle("File Box", "Store uploaded files and pictures for q
                     }
                     if (savingRetention) LinearProgressIndicator(Modifier.fillMaxWidth())
 
-                    var selectedStorageBucket by remember { mutableStateOf(prefs.getString("selected_storage_bucket", "storage-bucket-1") ?: "storage-bucket-1") }
-                    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Storage buckets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Connect and switch between persistent cloud storage buckets (storage-bucket-1 through storage-bucket-10) for your private documents and media assets.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            items((1..10).toList()) { idx ->
-                                val bucketName = "storage-bucket-$idx"
-                                FilterChip(
-                                    selected = selectedStorageBucket == bucketName,
-                                    onClick = {
-                                        selectedStorageBucket = bucketName
-                                        prefs.edit().putString("selected_storage_bucket", bucketName).apply()
-                                        settingsNotice = "Active cloud storage bound to $bucketName."
-                                    },
-                                    label = { Text("Bucket $idx") }
-                                )
-                            }
-                        }
-                    }
+
                 }
             }
 
