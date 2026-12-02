@@ -83,8 +83,8 @@ fun ModelSelector(
                 }.sortedBy { it.sortOrder }
             }.getOrElse {
                 listOf(
-                    PublicModelUi("bq-7-star", "BQ-7-Star", "star-spark", "Flagship everyday intelligence for reasoning, analysis, and creation", 1, false, null),
-                    PublicModelUi("bq-codron", "BQ-Codron", "code-circuit", "Autonomous engineering, code synthesis, and technical workflows", 2, true, "purchased_credits_required")
+                    PublicModelUi("bq-7-star", "BQ-7-Star", "star-spark", "Fast everyday intelligence", 1, false, null),
+                    PublicModelUi("bq-codron", "BQ-Codron", "code-circuit", "Coding advice · Intelligence · Ultra fast", 2, true, "purchased_credits_required")
                 )
             }
         }
