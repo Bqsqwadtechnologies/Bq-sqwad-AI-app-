@@ -162,24 +162,22 @@ class ChatApiClient(
 
                 val status = connection.responseCode
                 if (status !in 200..299) {
-                    val raw = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    val body = runCatching { JSONObject(raw) }.getOrNull()
-                    val detail = body?.optString("error").orEmpty().lowercase()
-                    val serverRef = body?.optString("refCode").orEmpty().takeIf { it.matches(Regex("[A-Fa-f0-9]{8}")) }
-                    val friendly = when {
-                        status >= 500 || detail == "route_not_migrated" || detail == "service_temporarily_unavailable" ->
-                            "BQ Sqwad AI is experiencing a temporary issue. The BQ Sqwad AI team is working on it. Please try again shortly."
-                        detail.contains("consent_required") -> "Please accept the required BQ Sqwad AI consent before sending messages."
-                        detail.contains("auth") -> "Please sign in to use this AI feature."
-                        status == 402 || detail.contains("insufficient credits") || detail.contains("credit_balance") -> "Your current usage allowance is unavailable for this request. Review plans and billing to continue."
-                        detail.contains("message_required") -> "Enter a message before sending."
-                        detail.contains("capability_disabled") -> "This AI capability is currently unavailable."
-                        status == 429 || detail.contains("rate_limited") -> "BQ Sqwad AI is busy right now. Please wait a moment and try again."
-                        detail.contains("purchased_credits_required") -> "This model is available with purchased credits."
-                        detail.contains("model_unavailable") -> "That model is not available right now."
-                        else -> "BQ Sqwad AI couldn't complete that request. Please try again."
+                    val errStream = connection.errorStream ?: runCatching { connection.inputStream }.getOrNull()
+                    val rawError = errStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val errJson = runCatching { JSONObject(rawError) }.getOrNull()
+                    val code = errJson?.optString("code") ?: errJson?.optString("error") ?: ""
+                    val message = errJson?.optString("message") ?: ""
+                    when (status) {
+                        401 -> throw IllegalStateException("SIGN_IN_REQUIRED: Please sign in to continue.")
+                        402 -> {
+                            if (code.contains("COMPANION_LIMIT", ignoreCase = true) || message.contains("limit", ignoreCase = true)) {
+                                throw IllegalStateException("COMPANION_LIMIT_REACHED: Free quota reached. Upgrade to continue chatting.")
+                            }
+                            throw IllegalStateException("INSUFFICIENT_CREDITS: You don't have enough credits for this request.")
+                        }
+                        429 -> throw IllegalStateException("BQ Sqwad AI is currently busy. Please wait a moment.")
+                        else -> throw IllegalStateException(message.ifBlank { "Request failed (HTTP $status). Please retry." })
                     }
-                    throw IllegalStateException(friendly + (serverRef?.let { " refCode=$it" } ?: "") + " errorCode=$detail")
                 }
 
                 val contentType = connection.contentType.orEmpty()

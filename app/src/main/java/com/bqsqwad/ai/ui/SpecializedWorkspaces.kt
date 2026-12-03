@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bqsqwad.ai.core.AdminAdvancedClient
 import com.bqsqwad.ai.core.SearchSource
+import com.bqsqwad.ai.core.ChatApiClient
 import com.bqsqwad.ai.core.WorkspaceApiClient
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -335,29 +336,40 @@ fun FrontierLabWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: () -> Uni
         busy = true
         error = null
 
+        val assistantIndex = messages.size
+        messages.add(WorkspaceTurn(user = false, text = ""))
+
         scope.launch {
             runCatching {
-                val api = WorkspaceApiClient()
-                api.workspaceAi(
-                    "frontier_lab",
-                    input,
-                    """You are BQ Frontier Lab, an experimental research and innovation workspace.
-Formulate grounded research briefs, competitive landscapes, feasibility reads, and unsolved problem discovery.
-Structure outputs cleanly with:
-1. Research Hypothesis & Problem Statement
-2. Evidence & Market Landscape (with live citations where possible)
-3. Counter-Evidence, Gaps & Unsolved Challenges
-4. Frontier Verdict & Recommended Next Experiments"""
+                var replyText = ""
+                ChatApiClient().streamMessage(
+                    message = input,
+                    capability = "frontier",
+                    persona = "frontier",
+                    onDelta = { chunk ->
+                        replyText += chunk
+                        if (assistantIndex in 0..messages.lastIndex) {
+                            messages[assistantIndex] = WorkspaceTurn(user = false, text = replyText)
+                        }
+                    }
                 )
             }.onSuccess { resp ->
-                val reply = resp.optString("text").ifBlank { resp.optString("answer").ifBlank { resp.optString("summary") } }
-                if (reply.isNotBlank()) {
-                    messages.add(WorkspaceTurn(user = false, text = reply))
-                } else {
-                    error = "Frontier Lab returned an empty research synthesis."
+                if (assistantIndex in 0..messages.lastIndex) {
+                    val finalReply = messages[assistantIndex].text.ifBlank { resp.text }
+                    if (finalReply.isNotBlank()) {
+                        messages[assistantIndex] = WorkspaceTurn(user = false, text = finalReply)
+                    } else {
+                        messages.removeAt(assistantIndex)
+                        error = "Frontier Lab returned an empty research synthesis."
+                    }
                 }
-            }.onFailure { t ->
-                error = safeUserFacingIssue(t, "Could not complete the research brief.")
+            }.onFailure { err ->
+                if (assistantIndex in 0..messages.lastIndex) {
+                    if (messages[assistantIndex].text.isBlank()) {
+                        messages.removeAt(assistantIndex)
+                    }
+                }
+                error = safeUserFacingIssue(err, "Frontier Lab request failed.")
             }
             busy = false
         }
@@ -560,22 +572,30 @@ fun LearningStudioWorkspace() {
         if (request.isBlank() || busy) return
         busy = true
         error = null
+        result = ""
         scope.launch {
             runCatching {
-                WorkspaceApiClient().workspaceAi(
-                    "learning_studio",
-                    request,
-                    """You are Learning Studio, an age-appropriate AI tutor.
-Subject: $subject
-Mode: $mode
-You are BQ Sqwad AI Learning Studio. Teach step by step, check understanding, and ask the user questions to reinforce learning. If a question is completely unrelated to academic learning or courses, advise the user to ask in the main BQ Sqwad AI Chat."""
+                var replyText = ""
+                ChatApiClient().streamMessage(
+                    message = "Subject: $subject\nMode: $mode\n\n$request",
+                    capability = "learning",
+                    persona = "learning",
+                    onDelta = { chunk ->
+                        replyText += chunk
+                        result = replyText
+                    }
                 )
-            }.onSuccess {
-                val reply = it.optString("text").ifBlank { it.optString("answer") }
-                if (reply.isBlank()) error = "Learning Studio returned an empty response. Please try again."
-                else result = reply
+            }.onSuccess { resp ->
+                val finalReply = result?.ifBlank { resp.text } ?: resp.text
+                if (finalReply.isBlank()) {
+                    error = "Learning Studio returned an empty response. Please try again."
+                } else {
+                    result = finalReply
+                }
+            }.onFailure { err ->
+                if (result.isNullOrBlank()) result = null
+                error = safeUserFacingIssue(err, "Learning Studio request failed.")
             }
-                .onFailure { error = safeUserFacingIssue(it, "Learning Studio could not respond.") }
             busy = false
         }
     }
@@ -648,34 +668,46 @@ fun LifeMattersWorkspace(onOpenPlans: () -> Unit = {}) {
         busy = true
         error = null
 
+        val assistantIndex = messages.size
+        messages.add(WorkspaceTurn(user = false, text = ""))
+
         scope.launch {
             runCatching {
-                val api = WorkspaceApiClient()
                 val promptPayload = buildString {
                     if (focus != "All") append("Category: ").append(focus).append("\n")
                     if (deepAnalysis) append("Mode: Deep Life Analysis (explore trade-offs, consequences, values, and long-term impact)\n")
                     append("\nSituation:\n").append(input)
                 }
 
-                api.workspaceAi(
-                    "life_matters",
-                    promptPayload,
-                    """You are AI Life Mathis, an empathetic and practical personal guidance partner.
-Provide thoughtful, grounded guidance formatted cleanly as:
-1. Overview & Perspective
-2. Concrete Options & Paths
-3. Trade-offs, Risks & Blind Spots
-4. Action Steps for Today"""
+                var replyText = ""
+                ChatApiClient().streamMessage(
+                    message = promptPayload,
+                    capability = "lifematters",
+                    persona = "lifematters",
+                    onDelta = { chunk ->
+                        replyText += chunk
+                        if (assistantIndex in 0..messages.lastIndex) {
+                            messages[assistantIndex] = WorkspaceTurn(user = false, text = replyText)
+                        }
+                    }
                 )
             }.onSuccess { resp ->
-                val reply = resp.optString("text").ifBlank { resp.optString("answer") }
-                if (reply.isNotBlank()) {
-                    messages.add(WorkspaceTurn(user = false, text = reply))
-                } else {
-                    error = "Life Mathis returned an empty response. Please try again."
+                if (assistantIndex in 0..messages.lastIndex) {
+                    val finalReply = messages[assistantIndex].text.ifBlank { resp.text }
+                    if (finalReply.isNotBlank()) {
+                        messages[assistantIndex] = WorkspaceTurn(user = false, text = finalReply)
+                    } else {
+                        messages.removeAt(assistantIndex)
+                        error = "Life Mathis returned an empty response. Please try again."
+                    }
                 }
             }.onFailure { t ->
-                error = safeUserFacingIssue(t, "Could not reach Life Mathis.")
+                if (assistantIndex in 0..messages.lastIndex) {
+                    if (messages[assistantIndex].text.isBlank()) {
+                        messages.removeAt(assistantIndex)
+                    }
+                }
+                error = safeUserFacingIssue(t, "Life Mathis guidance request failed.")
             }
             busy = false
         }
@@ -1128,70 +1160,7 @@ Structure results with:
 }
 
 
-@Composable
-fun PersonalIntelligenceWorkspace() {
-    val scope = rememberCoroutineScope()
-    var focus by remember { mutableStateOf("Projects") }
-    var request by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
 
-    fun runPersonal() {
-        val input = request.trim()
-        if (busy) { activeJob?.cancel(); return }
-        if (input.isBlank()) return
-        busy = true
-        error = null
-        activeJob = scope.launch {
-            runCatching {
-                val api = WorkspaceApiClient()
-                val memory = runCatching { api.memory() }.getOrDefault(JSONObject())
-                api.workspaceAi(
-                    "personal_intelligence",
-                    input,
-                    """You are Personal Intelligence, a private organization assistant.
-Focus: $focus
-Use account memory only when supplied and relevant. Never invent personal facts.
-Available memory context:
-${memory.optString("context", "")}"""
-                )
-            }.onSuccess { result = it.optString("text") }
-                .onFailure {
-                    error = if (it is kotlinx.coroutines.CancellationException) null
-                    else safeUserFacingIssue(it, "Personal Intelligence could not respond.")
-                }
-            busy = false
-            activeJob = null
-        }
-    }
-
-    WorkspaceFrame(
-        title = "Personal Intelligence",
-        style = WorkspaceVisualStyle.PERSONAL,
-        subtitle = "Organize projects, goals, notes and personal context with account-controlled memory.",
-        icon = Icons.Default.Psychology
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Projects", "Goals", "Notes", "Memory").forEach {
-                FilterChip(selected = focus == it, onClick = { focus = it }, label = { Text(it) })
-            }
-        }
-        OutlinedTextField(
-            value = request,
-            onValueChange = { request = it; error = null },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 4,
-            placeholder = { Text("Ask Personal Intelligence to organize something…") }
-        )
-        Button(onClick = ::runPersonal, enabled = busy || request.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-            Text(if (busy) "Stop" else "Organize")
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        result?.let { SurfaceCard("Workspace result", it) }
-    }
-}
 
 private enum class WorkspaceVisualStyle {
     TRUTH_GUARD, LEARNING, LIFE, PERSONAL, FRONTIER

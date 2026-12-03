@@ -6020,7 +6020,7 @@ private fun WorkspaceScreen(
                 Workspace.DATA_ANALYSIS -> DataAnalysisWorkspace()
                 Workspace.CAMERA -> CameraWorkspace(onOpenCredits = onOpenCredits, showDiagnostics = false)
                 Workspace.VOICE -> VoiceWorkspace(onOpenCredits = onOpenCredits, showDiagnostics = false)
-                Workspace.PERSONAL -> PersonalIntelligenceWorkspace()
+                Workspace.PERSONAL -> AiTaskWorkspace("Personal Intelligence", "Personal planning and organization.")
                 Workspace.LIFE -> LifeMattersWorkspace(onOpenPlans = onOpenPlans)
                 Workspace.COMPANION -> CompanionWorkspace(onOpenPlans = onOpenPlans, onOpenCredits = onOpenCredits)
                 Workspace.LEARNING -> CompleteLearningStudioWorkspace(onOpenPlans = onOpenPlans, onOpenMainChat = onOpenMainChat)
