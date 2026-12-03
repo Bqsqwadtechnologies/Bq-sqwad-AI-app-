@@ -9229,7 +9229,7 @@ item { SettingsSectionTitle("About", "BQ Sqwad AI") }
                 }
                 FeatureCard("Payment method", "Manage purchases and subscriptions securely.") {
                     showSettingsPrivacyDirectory = false
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/account"))) }
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/account/subscriptions?package=com.bqsqwad.ai.app"))) }
                         .onFailure { settingsNotice = "Subscription management could not be opened on this device." }
                 }
                 FeatureCard("Account protection", "Manage available sign-in and account security controls.") {

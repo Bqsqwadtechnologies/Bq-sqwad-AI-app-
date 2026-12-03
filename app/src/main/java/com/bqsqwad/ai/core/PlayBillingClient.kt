@@ -268,6 +268,9 @@ class PlayBillingClient(
 
     fun launchPurchase(productId: String): BillingResult? = launchPurchase(productId, null, null)
 
+    fun purchaseProduct(productId: String, basePlanId: String? = null, offerId: String? = null): BillingResult? =
+        launchPurchase(productId, basePlanId, offerId)
+
     fun launchPurchase(productId: String, basePlanId: String?, offerId: String? = null): BillingResult? {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             retryHandler.post { launchPurchase(productId, basePlanId, offerId) }
@@ -279,7 +282,10 @@ class PlayBillingClient(
             onPurchaseState(PlayPurchaseState("failed", BrandCopy.checkout("Checkout is reconnecting. Please tap Buy again in a moment.")))
             return null
         }
-        val product = details[productId] ?: run {
+        val product = details[productId]
+            ?: details[productId.replace("addon_credits_", "creditaddon")]
+            ?: details[productId.replace("creditaddon", "addon_credits_")]
+            ?: run {
             reportBillingDiagnostic("billing_product_details_missing")
             onPurchaseState(PlayPurchaseState("failed", BrandCopy.checkout("Google Play has not returned purchase details for this item yet. Refresh the catalog and try again.")))
             return null
@@ -468,6 +474,13 @@ class PlayBillingClient(
                                     }
                                     details.clear()
                                     details.putAll(successfulDetails)
+                                    successfulDetails.forEach { (k, v) ->
+                                        if (k.startsWith("addon_credits_")) {
+                                            details.putIfAbsent(k.replace("addon_credits_", "creditaddon"), v)
+                                        } else if (k.startsWith("creditaddon")) {
+                                            details.putIfAbsent(k.replace("creditaddon", "addon_credits_"), v)
+                                        }
+                                    }
                                 }
                                 catalogQueryComplete = true
                                 if (failedTypes.isNotEmpty()) {

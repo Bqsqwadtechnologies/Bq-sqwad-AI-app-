@@ -88,7 +88,7 @@ export async function playCatalog(firestore, context) {
       trialOfferId: p.trialOfferId ? String(p.trialOfferId) : null, trialDays: Number(p.trialDays || 0),
       billingPeriod: String(p.billingPeriod || ""), priceUsd: p.priceUsd == null ? null : Number(p.priceUsd), organizationWalletTopup: p.organizationWalletTopup === true, organizationAmountCents: Math.max(0, Number(p.organizationAmountCents || (p.organizationWalletTopup ? Number(p.priceUsd || 0) * 100 : 0)))
     }))
-    .filter(p => p.productId && /^[a-z0-9-]+$/.test(p.productId) && (p.productType === "subs" || p.productType === "inapp"));
+    .filter(p => p.productId && /^[a-z0-9_-]+$/.test(p.productId) && (p.productType === "subs" || p.productType === "inapp"));
   return { version: Number(config?.version || 3), products };
 }
 

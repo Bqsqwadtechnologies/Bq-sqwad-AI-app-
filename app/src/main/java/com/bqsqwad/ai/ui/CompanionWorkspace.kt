@@ -387,7 +387,10 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         )
                     }
                 }
-            }.onFailure {
+            }.onFailure { err ->
+                if (err.message?.contains("402") == true || err.message?.contains("credit", ignoreCase = true) == true) {
+                    showTopupSheet = true
+                }
                 // Fallback to WorkspaceApiClient if SSE fails
             }
 
@@ -413,6 +416,9 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                     }
                 }.onFailure { err ->
                     if (assistantIdx in 0..messages.lastIndex) messages.removeAt(assistantIdx)
+                    if (err.message?.contains("402") == true || err.message?.contains("credit", ignoreCase = true) == true) {
+                        showTopupSheet = true
+                    }
                     notice = safeUserFacingIssue(err, "AI Companion response failed. Please retry.")
                 }
             }
@@ -1449,6 +1455,16 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                     Spacer(Modifier.height(16.dp))
                 }
             }
+        }
+
+        if (showTopupSheet) {
+            CreditTopupBottomSheet(
+                onDismiss = { showTopupSheet = false },
+                onPurchaseStarted = {
+                    showTopupSheet = false
+                    onOpenCredits()
+                }
+            )
         }
     }
 }

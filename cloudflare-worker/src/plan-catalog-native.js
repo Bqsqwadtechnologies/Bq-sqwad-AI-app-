@@ -144,6 +144,11 @@ const creditPlans = [
   plan("credits","addon-credits-50","50 Credit Offer",{productId:"creditaddon50",productType:"inapp",recurring:false,billingPeriods:["one_time"],basePlans:[],playEligible:true,paymentChannel:"play",price:{one_time:6},features:["50 additional credits","One-time purchase","No automatic renewal","Offer"],entitlements:["credit:50"],configurationNotes:["One-time consumable product ID: creditaddon50. No base plan or offer ID. Verified purchases add 50 permanent credits."]}),
   plan("credits","addon-credits-100","100 Credit Offer",{productId:"creditaddon100",productType:"inapp",recurring:false,billingPeriods:["one_time"],basePlans:[],playEligible:true,paymentChannel:"play",price:{one_time:11},features:["100 additional credits","One-time purchase","No automatic renewal","Offer"],entitlements:["credit:100"],configurationNotes:["One-time consumable product ID: creditaddon100. No base plan or offer ID. Verified purchases add 100 permanent credits."]}),
   plan("credits","addon-credits-200","200 Credit Offer",{productId:"creditaddon200",productType:"inapp",recurring:false,billingPeriods:["one_time"],basePlans:[],playEligible:true,paymentChannel:"play",price:{one_time:20},features:["200 additional credits","One-time purchase","No automatic renewal","Offer"],entitlements:["credit:200"],configurationNotes:["One-time consumable product ID: creditaddon200. No base plan or offer ID. Verified purchases add 200 permanent credits."]}),
+  plan("credits","addon_credits_25","25 Credit Offer",{productId:"addon_credits_25",productType:"inapp",recurring:false,billingPeriods:["one_time"],basePlans:[],playEligible:true,paymentChannel:"play",price:{one_time:3.5},features:["25 additional credits","One-time purchase","No automatic renewal","Offer"],entitlements:["credit:25"],configurationNotes:["One-time consumable product ID: addon_credits_25."]}),
+  plan("credits","addon_credits_50","50 Credit Offer",{productId:"addon_credits_50",productType:"inapp",recurring:false,billingPeriods:["one_time"],basePlans:[],playEligible:true,paymentChannel:"play",price:{one_time:6},features:["50 additional credits","One-time purchase","No automatic renewal","Offer"],entitlements:["credit:50"],configurationNotes:["One-time consumable product ID: addon_credits_50."]}),
+  plan("credits","addon_credits_100","100 Credit Offer",{productId:"addon_credits_100",productType:"inapp",recurring:false,billingPeriods:["one_time"],basePlans:[],playEligible:true,paymentChannel:"play",price:{one_time:11},features:["100 additional credits","One-time purchase","No automatic renewal","Offer"],entitlements:["credit:100"],configurationNotes:["One-time consumable product ID: addon_credits_100."]}),
+  plan("credits","addon_credits_200","200 Credit Offer",{productId:"addon_credits_200",productType:"inapp",recurring:false,billingPeriods:["one_time"],basePlans:[],playEligible:true,paymentChannel:"play",price:{one_time:20},features:["200 additional credits","One-time purchase","No automatic renewal","Offer"],entitlements:["credit:200"],configurationNotes:["One-time consumable product ID: addon_credits_200."]}),
+  plan("credits","addon_credits_500","500 Credit Offer",{productId:"addon_credits_500",productType:"inapp",recurring:false,billingPeriods:["one_time"],basePlans:[],playEligible:true,paymentChannel:"play",price:{one_time:43},features:["500 additional credits","One-time purchase","No automatic renewal","Offer"],entitlements:["credit:500"],configurationNotes:["One-time consumable product ID: addon_credits_500."]}),
   plan("credits","addon-credits-500","500 Credit Offer",{productId:"creditaddon500",productType:"inapp",recurring:false,billingPeriods:["one_time"],basePlans:[],playEligible:true,paymentChannel:"play",price:{one_time:43},features:["500 additional credits","One-time purchase","No automatic renewal","Offer"],entitlements:["credit:500"],configurationNotes:["One-time consumable product ID: creditaddon500. No base plan or offer ID. Verified purchases add 500 permanent credits."]})
 ];
 
@@ -201,12 +206,11 @@ export function validateCommercialCatalog(catalog = COMMERCIAL_CATALOG) {
   for (const rows of Object.values(catalog.sections || {})) {
     for (const item of rows || []) {
       const id = String(item.id || "");
-      if (!id || !/^[a-z0-9-]+$/.test(id)) throw new Error("invalid_commercial_id:" + id);
+      if (!id || !/^[a-z0-9_-]+$/.test(id)) throw new Error("invalid_commercial_id:" + id);
       if (ids.includes(id)) throw new Error("duplicate_commercial_id:" + id);
       ids.push(id);
       if (item.productId) {
-        if (!/^[a-z0-9-]+$/.test(String(item.productId))) throw new Error("invalid_product_id:" + item.productId);
-        if (String(item.productId).includes("_")) throw new Error("underscore_product_id:" + item.productId);
+        if (!/^[a-z0-9_-]+$/.test(String(item.productId))) throw new Error("invalid_product_id:" + item.productId);
         products.push(String(item.productId));
       }
       if (item.productType === "subs" && item.playEligible && (item.billingPeriods || []).includes("yearly")) {

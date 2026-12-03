@@ -1,4 +1,3 @@
-private fun chargeFormat(amount: Double): String = "%.1f".format(amount)
 package com.bqsqwad.ai.ui
 
 import android.widget.Toast
@@ -28,11 +27,15 @@ import com.bqsqwad.ai.core.AdminAdvancedClient
 import com.bqsqwad.ai.core.SearchSource
 import com.bqsqwad.ai.core.ChatApiClient
 import com.bqsqwad.ai.core.WorkspaceApiClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+
+private fun chargeFormat(amount: Double): String = "%.1f".format(amount)
 
 private data class WorkspaceTurn(val user: Boolean, val text: String)
 
@@ -43,141 +46,92 @@ data class TruthGuardHistoryItem(
     val createdAt: String
 )
 
-private data class TruthGuardPlanUi(
-    val id: String,
-    val name: String,
-    val checks: String,
-    val features: List<String>,
-    val deep: Boolean,
-    val export: Boolean,
-    val team: Boolean
-)
-
-private val truthGuardPlansUi = listOf(
-    TruthGuardPlanUi(
-        "truthguardfree", "TruthGuard Free", "5 checks/month",
-        listOf("Verdict", "Confidence", "Plain-English explanation", "Up to 3 cited sources/check"),
-        deep = false, export = false, team = false
-    ),
-    TruthGuardPlanUi(
-        "tgplus", "TruthGuard Plus", "150 checks/month",
-        listOf("Live web evidence", "Source reliability notes", "Manipulation/bias signals", "History"),
-        deep = false, export = false, team = false
-    ),
-    TruthGuardPlanUi(
-        "tgpro", "TruthGuard Pro", "1,000 checks/month",
-        listOf("Deep evidence sweep", "More sources", "Long-article claim breakdown", "Export-ready summaries", "Priority processing"),
-        deep = true, export = true, team = false
-    ),
-    TruthGuardPlanUi(
-        "tgteam", "TruthGuard Team", "Fair-use unlimited",
-        listOf("Everything in Pro", "Shared organization history", "Priority support"),
-        deep = true, export = true, team = true
-    )
-)
-
 @Composable
 fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var claim by remember { mutableStateOf("") }
     var depth by remember { mutableStateOf("Standard") }
     var busy by remember { mutableStateOf(false) }
-    var loadingPlan by remember { mutableStateOf(true) }
+    var userCredits by remember { mutableStateOf(0.0) }
+    var showTopupSheet by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var analysis by remember { mutableStateOf<String?>(null) }
     var sources by remember { mutableStateOf<List<SearchSource>>(emptyList()) }
     var history by remember { mutableStateOf<List<TruthGuardHistoryItem>>(emptyList()) }
     var selectedHistory by remember { mutableStateOf<TruthGuardHistoryItem?>(null) }
-    var activePlanId by remember { mutableStateOf("truthguardfree") }
-
-    val activePlan = truthGuardPlansUi.firstOrNull { it.id == activePlanId } ?: truthGuardPlansUi.first()
 
     fun refreshWorkspace() {
         scope.launch {
-            loadingPlan = true
             runCatching {
                 val api = WorkspaceApiClient()
-                val coreData = withTimeoutOrNull(8_000L) {
-                    coroutineScope {
-                        val catalogTask = async { api.nativeCatalog() }
-                        val entitlementTask = async { api.entitlements() }
-                        catalogTask.await() to entitlementTask.await()
-                    }
-                } ?: throw IllegalStateException("Plan verification timed out. Please retry.")
-                val (catalog, entitlements) = coreData
-                val items = entitlements.optJSONArray("items") ?: org.json.JSONArray()
-                val adminTestMode = catalog.optBoolean("adminTestMode", false)
-                val activeIds = buildSet {
-                    for (i in 0 until items.length()) {
-                        val item = items.optJSONObject(i) ?: continue
-                        val state = item.optString("state").lowercase()
-                        if (state in setOf("active", "grace", "trialing")) {
-                            item.optString("planId").takeIf { it.isNotBlank() }?.let(::add)
-                        }
-                    }
-                }
-                activePlanId = when {
-                    adminTestMode -> "tgteam"
-                    else -> listOf("tgteam", "tgpro", "tgplus", "truthguardfree")
-                        .firstOrNull { activeIds.contains(it) } ?: "truthguardfree"
-                }
-                val catalogPlans = catalog.optJSONArray("plans") ?: org.json.JSONArray()
-                loadingPlan = false
-                scope.launch {
-                    withTimeoutOrNull(5_000L) { runCatching { api.truthGuardHistory() }.getOrNull() }
-                        ?.let { rows ->
-                            history = rows.mapNotNull { row ->
-                                TruthGuardHistoryItem(
-                                    id = row.optString("id"),
-                                    claim = row.optString("claim"),
-                                    analysis = row.optString("analysis"),
-                                    createdAt = row.optString("createdAt")
-                                ).takeIf { it.claim.isNotBlank() && it.analysis.isNotBlank() }
-                            }
-                        }
-                }
-            }.onFailure {
-                error = safeUserFacingIssue(it, "Could not refresh TruthGuard access.")
+                val creds = withContext(Dispatchers.IO) { api.credits() }
+                userCredits = creds.optDouble("available", 0.0)
             }
-            loadingPlan = false
+            runCatching {
+                val api = WorkspaceApiClient()
+                withTimeoutOrNull(5_000L) { runCatching { api.truthGuardHistory() }.getOrNull() }
+                    ?.let { rows ->
+                        history = rows.mapNotNull { row ->
+                            TruthGuardHistoryItem(
+                                id = row.optString("id"),
+                                claim = row.optString("claim"),
+                                analysis = row.optString("analysis"),
+                                createdAt = row.optString("createdAt")
+                            ).takeIf { it.claim.isNotBlank() && it.analysis.isNotBlank() }
+                        }
+                    }
+            }
         }
     }
 
-    fun verify() {
-        val input = claim.trim()
-        if (input.isBlank() || busy) return
-        if (depth == "Deep" && !activePlan.deep) {
-            error = "Deep evidence is included with TruthGuard Plus and above."
-            return
-        }
+    fun checkTruth() {
+        val inputClaim = claim.trim()
+        if (inputClaim.isBlank() || busy) return
         busy = true
         error = null
-        analysis = null
+        analysis = ""
         sources = emptyList()
         scope.launch {
             runCatching {
-                val api = WorkspaceApiClient()
-                val response = api.truthGuardCheck(input, depth == "Deep")
-                val rawSources = response.optJSONArray("sources") ?: org.json.JSONArray()
-                sources = List(rawSources.length()) { index ->
-                    val source = rawSources.optJSONObject(index) ?: org.json.JSONObject()
-                    SearchSource(
-                        source.optString("title"),
-                        source.optString("url"),
-                        source.optString("snippet").ifBlank { null }
+                var replyAccumulator = ""
+                val promptMessage = if (depth == "Deep") {
+                    "Deep Investigation Request:
+$inputClaim
+
+Please perform deep web search verification, cross-reference multiple independent sources, and calculate reliability."
+                } else {
+                    "Verification Request:
+$inputClaim
+
+Please check facts and web evidence."
+                }
+                ChatApiClient().streamMessage(
+                    message = promptMessage,
+                    capability = "truthguard",
+                    persona = "truthguard",
+                    onDelta = { chunk ->
+                        replyAccumulator += chunk
+                        analysis = replyAccumulator
+                    }
+                )
+            }.onSuccess { resp ->
+                val finalAnalysis = analysis?.ifBlank { resp.text } ?: resp.text
+                if (finalAnalysis.isBlank()) {
+                    error = "TruthGuard could not find verifiable facts for this statement. Please refine."
+                } else {
+                    analysis = finalAnalysis
+                    val newItem = TruthGuardHistoryItem(
+                        id = System.currentTimeMillis().toString(),
+                        claim = inputClaim,
+                        analysis = finalAnalysis,
+                        createdAt = "Just now"
                     )
+                    history = listOf(newItem) + history
                 }
-                response.optString("analysis").ifBlank { response.optString("answer") }
-            }.onSuccess {
-                analysis = it
                 refreshWorkspace()
-            }.onFailure {
-                error = when {
-                    it.message?.contains("monthly_capability_limit_reached") == true -> "You have reached this plan's monthly TruthGuard limit."
-                    it.message?.contains("plan_not_entitled") == true -> "This TruthGuard capability is not included in your verified plan."
-                    it.message?.contains("plan_expired") == true -> "Your TruthGuard plan is no longer active. Open Plans to renew or choose another plan."
-                    else -> safeUserFacingIssue(it, "TruthGuard could not complete the check. Please try again.")
-                }
+            }.onFailure { err ->
+                if (analysis.isNullOrBlank()) analysis = null
+                error = safeUserFacingIssue(err, "TruthGuard verification request failed.")
             }
             busy = false
         }
@@ -188,54 +142,45 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
     WorkspaceFrame(
         title = "TruthGuard AI",
         style = WorkspaceVisualStyle.TRUTH_GUARD,
-        subtitle = "Evidence-first claim checking with a plan-aware verification workspace.",
+        subtitle = "Evidence-first claim checking with real-time web verification.",
         icon = Icons.Default.Verified
     ) {
-        if (loadingPlan) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,
-            color = when (activePlan.id) {
-                "truthguardfree" -> MaterialTheme.colorScheme.primaryContainer
-                "tgplus" -> MaterialTheme.colorScheme.secondaryContainer
-                "tgpro" -> MaterialTheme.colorScheme.tertiaryContainer
-                "tgteam" -> MaterialTheme.colorScheme.surfaceContainerHigh
-                else -> MaterialTheme.colorScheme.surfaceContainer
-            },
+            color = MaterialTheme.colorScheme.surfaceContainer,
             border = androidx.compose.foundation.BorderStroke(
                 1.dp,
-                when (activePlan.id) {
-                    "truthguardfree" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                    "tgplus" -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
-                    "tgpro" -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
-                    else -> MaterialTheme.colorScheme.outlineVariant
-                }
+                MaterialTheme.colorScheme.outlineVariant
             ),
             tonalElevation = 2.dp
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text(activePlan.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(activePlan.checks, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("TruthGuard AI", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Credits: %.2f".format(userCredits),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
-                    if (activePlan.id != "truthguardfree") {
-                        BqStatusBadge("ACTIVE")
+                    Button(
+                        onClick = { showTopupSheet = true },
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Top up")
                     }
                 }
                 Text(
-                    activePlan.features.joinToString(" • "),
+                    "Real-time evidence verification powered by BQ-7-Star and live web search.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (activePlan.id == "truthguardfree") {
-                    OutlinedButton(onClick = onOpenPlans, modifier = Modifier.fillMaxWidth()) {
-                        Text("View TruthGuard plans")
-                    }
-                }
             }
         }
 
@@ -248,9 +193,8 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
             )
             FilterChip(
                 selected = depth == "Deep",
-                enabled = activePlan.deep && !loadingPlan,
-                onClick = { if (activePlan.deep) depth = "Deep" else error = "Deep evidence is locked on your current plan." },
-                label = { Text(if (activePlan.deep) "Deep" else "Deep • Upgrade") }
+                onClick = { depth = "Deep" },
+                label = { Text("Deep Investigation") }
             )
         }
 
@@ -263,7 +207,7 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
             placeholder = { Text("Enter a claim, statement, headline or question…") }
         )
         Button(
-            onClick = ::verify,
+            onClick = ::checkTruth,
             enabled = claim.isNotBlank() && !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (busy) "Checking evidence…" else "Check with TruthGuard") }
@@ -278,7 +222,8 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
             sources.forEachIndexed { index, source ->
                 SurfaceCard(
                     "[${index + 1}] ${source.title}",
-                    listOfNotNull(source.snippet, source.url).joinToString("\n")
+                    listOfNotNull(source.snippet, source.url).joinToString("
+")
                 )
             }
         }
@@ -308,9 +253,19 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
                 text = { Text(item.analysis) }
             )
         }
+
+        if (showTopupSheet) {
+            CreditTopupBottomSheet(
+                onDismiss = { showTopupSheet = false },
+                userCredits = userCredits,
+                onPurchaseStarted = {
+                    showTopupSheet = false
+                    onOpenPlans()
+                }
+            )
+        }
     }
 }
-
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

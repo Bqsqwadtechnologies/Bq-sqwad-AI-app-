@@ -11,13 +11,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+data class CreditPackItem(
+    val productId: String,
+    val title: String,
+    val credits: Int,
+    val priceUsd: String
+)
+
+val APPROVED_CREDIT_PACKS = listOf(
+    CreditPackItem("addon_credits_25", "Starter Boost · 25 Credits", 25, "$3.50"),
+    CreditPackItem("addon_credits_50", "Growth Pack · 50 Credits", 50, "$6.00"),
+    CreditPackItem("addon_credits_100", "Popular Pack · 100 Credits", 100, "$11.00"),
+    CreditPackItem("addon_credits_200", "Power Pack · 200 Credits", 200, "$20.00"),
+    CreditPackItem("addon_credits_500", "Pro Bulk · 500 Credits", 500, "$43.00")
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreditTopupBottomSheet(
     onDismiss: () -> Unit,
     userCredits: Double = 0.0,
-    onPurchaseProduct: (String) -> Unit = {}
+    onPurchaseStarted: (String) -> Unit = {},
+    onPurchaseProduct: (String) -> Unit = onPurchaseStarted
 ) {
+    val handlePurchase = { id: String ->
+        onPurchaseStarted(id)
+        onPurchaseProduct(id)
+        onDismiss()
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState()
@@ -34,25 +55,19 @@ fun CreditTopupBottomSheet(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "Add credits to continue seamlessly across all BQ Sqwad AI features. Balance: ${"%.2f".format(userCredits)} credits.",
+                "Add credits to continue using BQ-7-Star across all features. Current balance: ${"%.2f".format(userCredits)} credits.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-
-            val packs = listOf(
-                Triple("credits_tier_1", "Starter Pack · 100 Credits", "$5"),
-                Triple("credits_tier_2", "Growth Pack · 250 Credits", "$10"),
-                Triple("credits_tier_3", "Pro Pack · 700 Credits", "$25"),
-                Triple("credits_tier_4", "Power Pack · 1,500 Credits", "$50")
-            )
-
-            packs.forEach { (productId, name, price) ->
+            APPROVED_CREDIT_PACKS.forEach { pack ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onPurchaseProduct(productId); onDismiss() },
+                        .clickable { handlePurchase(pack.productId) },
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    )
                 ) {
                     Row(
                         modifier = Modifier
@@ -62,14 +77,14 @@ fun CreditTopupBottomSheet(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("Fast checkout", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(pack.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("+${pack.credits} instant BQ credits", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                         }
                         Button(
-                            onClick = { onPurchaseProduct(productId); onDismiss() },
+                            onClick = { handlePurchase(pack.productId) },
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text(price)
+                            Text(pack.priceUsd)
                         }
                     }
                 }
