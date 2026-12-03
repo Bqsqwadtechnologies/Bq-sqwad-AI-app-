@@ -130,6 +130,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     var webSearchEnabled by remember { mutableStateOf(false) }
     val inputBringIntoViewRequester = remember { BringIntoViewRequester() }
     var busy by remember { mutableStateOf(false) }
+    var showTopupSheet by remember { mutableStateOf(false) }
     var memoryEnabled by remember { mutableStateOf(true) }
     var loadingAccess by remember { mutableStateOf(false) }
     var adminTestMode by remember { mutableStateOf(false) }
@@ -926,7 +927,8 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                             value = input,
                             onValueChange = { newVal ->
                                 notice = null
-                                if (newVal.length > 1200 || newVal.count { it == '\n' } >= 25) {
+                                val capped = if (newVal.length > 8000) newVal.take(8000) else newVal
+                                if (capped.length > 1200 || capped.count { it == '\n' } >= 25) {
                                     pastedAttachment = LongPasteAttachment.create(context, newVal)
                                     input = ""
                                 } else {

@@ -1,3 +1,4 @@
+private fun chargeFormat(amount: Double): String = "%.1f".format(amount)
 package com.bqsqwad.ai.ui
 
 import android.widget.Toast
@@ -272,7 +273,8 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
         analysis?.let { SurfaceCard("Latest TruthGuard analysis", it) }
 
         if (sources.isNotEmpty()) {
-            Text("Evidence sources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val chargedCredits = sources.size * 0.6
+            Text("Evidence sources · Visited ${sources.size} sources (charged ${chargeFormat(chargedCredits)} credits)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             sources.forEachIndexed { index, source ->
                 SurfaceCard(
                     "[${index + 1}] ${source.title}",
@@ -1395,6 +1397,44 @@ private fun WorkspaceFrame(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun FeatureQuotaBadge(
+    isFreeActive: Boolean,
+    remainingInput: Int,
+    remainingOutput: Int,
+    userCredits: Double
+) {
+    Surface(
+        color = if (isFreeActive) androidx.compose.ui.graphics.Color(0xFF1E3A2F) else androidx.compose.ui.graphics.Color(0xFF1F1F1F),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(
+                        if (isFreeActive) androidx.compose.ui.graphics.Color(0xFF10B981) else androidx.compose.ui.graphics.Color(0xFFF59E0B),
+                        androidx.compose.foundation.shape.CircleShape
+                    )
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (isFreeActive) {
+                    "Free Monthly Quota: $remainingInput in · $remainingOutput out left"
+                } else {
+                    "Credit Mode · Balance: ${"%.2f".format(userCredits)} credits"
+                },
+                fontSize = 12.sp,
+                color = androidx.compose.ui.graphics.Color.White
+            )
         }
     }
 }

@@ -313,16 +313,12 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
     val creditPacks = customerPlanModules.filter { it.id in creditPackOrder }
         .sortedBy { creditPackOrder.indexOf(it.id) }
     val nonCreditCustomerPlans = customerPlanModules.filter { it.module.lowercase(java.util.Locale.ROOT) != "credits" }
+    // Deprecated consumer feature plans migrated to unified credit billing
     val categorySpecs = listOf(
         Triple("business", "Business AI", setOf("business", "business-addon", "business-addons")),
-        Triple("learning", "Learning Studio", setOf("learning", "learning-exam-addon")),
         Triple("organization", "Organization Studio", setOf("organization", "organization-studio")),
-        Triple("truthguard", "TruthGuard AI", setOf("truthguard")),
-        Triple("life-mathis", "Life Mathis", setOf("life-mathis")),
-        Triple("companion", "AI Companion", setOf("companion")),
-        Triple("personal-intelligence", "Personal Intelligence", setOf("personal-intelligence")),
-        Triple("frontier", "Frontier Lab", setOf("frontier")),
-        Triple("data-analysis", "Data Analyst", setOf("data-analysis", "data-analyst"))
+        Triple("data-analysis", "Data Analyst", setOf("data-analysis", "data-analyst")),
+        Triple("truthguard", "TruthGuard AI", setOf("truthguard"))
     ).filter { spec -> nonCreditCustomerPlans.any { it.module.equalsAnyCatalogModule(spec.third) } }
     val normalizedSearch = planSearch.trim().lowercase(java.util.Locale.ROOT)
     val compactSearch = normalizedSearch.filter { it.isLetterOrDigit() }
