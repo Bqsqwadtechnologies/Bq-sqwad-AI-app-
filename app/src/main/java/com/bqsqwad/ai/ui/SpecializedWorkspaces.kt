@@ -95,15 +95,9 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
             runCatching {
                 var replyAccumulator = ""
                 val promptMessage = if (depth == "Deep") {
-                    "Deep Investigation Request:
-$inputClaim
-
-Please perform deep web search verification, cross-reference multiple independent sources, and calculate reliability."
+                    "Deep Investigation Request:\n$inputClaim\n\nPlease perform deep web search verification, cross-reference multiple independent sources, and calculate reliability."
                 } else {
-                    "Verification Request:
-$inputClaim
-
-Please check facts and web evidence."
+                    "Verification Request:\n$inputClaim\n\nPlease check facts and web evidence."
                 }
                 ChatApiClient().streamMessage(
                     message = promptMessage,
@@ -222,8 +216,7 @@ Please check facts and web evidence."
             sources.forEachIndexed { index, source ->
                 SurfaceCard(
                     "[${index + 1}] ${source.title}",
-                    listOfNotNull(source.snippet, source.url).joinToString("
-")
+                    listOfNotNull(source.snippet, source.url).joinToString("\n")
                 )
             }
         }
