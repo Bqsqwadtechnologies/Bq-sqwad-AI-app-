@@ -627,6 +627,8 @@ class WorkspaceApiClient {
 
     // The app service reads and writes the same account credit balance used by the website.
     suspend fun credits():JSONObject = request("/credits","GET")
+    /** Monthly free allowances, server-side mode multipliers and Companion caps. */
+    suspend fun consumerBillingStatus():JSONObject = request("/consumer/billing-status","GET")
 
     suspend fun playSubscriptionManagement():JSONObject = request("/play/subscription-management","GET")
 
@@ -816,6 +818,7 @@ class WorkspaceApiClient {
     suspend fun saveSecretChat(payload: JSONObject): JSONObject = request("/secret-chats", "POST", payload)
     suspend fun deleteSecretChat(chatId: String): JSONObject =
         request("/secret-chats?chatId=" + java.net.URLEncoder.encode(chatId, "UTF-8"), "DELETE")
+    suspend fun businessAddons(workspaceId: String? = null): JSONObject = request("/business/addons" + (workspaceId?.let { "?workspaceId=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), "GET")
     suspend fun businessStorage(workspaceId: String? = null): JSONObject = request("/business/storage" + (workspaceId?.let { "?workspaceId=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), "GET")
 
     suspend fun createBusinessWorkspace(name:String, planId:String="bizstarter"): JSONObject =

@@ -42,7 +42,10 @@ data class PlayPurchaseState(
 class PlayBillingClient(
     private val activity: Activity,
     private val onPurchaseState: (PlayPurchaseState) -> Unit = {},
-    private val catalogContext: String? = null
+    private val catalogContext: String? = null,
+    // Business add-on purchases name the workspace they are for so the server
+    // can confirm an active Business plan before granting the add-on.
+    private val verifyWorkspaceId: String? = null
 ) : BillingClientStateListener {
 
     private val baseUrl = "${ApiConfig.baseUrl}"
@@ -543,6 +546,7 @@ class PlayBillingClient(
                     .put("basePlanId", "")
                     .put("offerId", "")
                     .put("obfuscatedAccountId", purchase.accountIdentifiers?.obfuscatedAccountId ?: "")
+                verifyWorkspaceId?.takeIf { it.isNotBlank() }?.let { payload.put("workspaceId", it) }
                 val connection = (URL("$baseUrl/play/verify").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000

@@ -114,7 +114,6 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
     }
 
     val isAdmin = activePlanId == "admin-unlimited"
-    val isFree = activePlanId == "truthguardfree"
 
     LaunchedEffect(Unit) {
         scope.launch {
@@ -705,36 +704,4 @@ private fun parseTruthGuardPlans(body: JSONObject): List<TruthGuardPlan> {
             playEligible = item.optBoolean("playEligible", false)
         )
     }.filter { it.id.isNotBlank() }
-}
-
-@Composable
-private fun TruthGuardPlanStrip(plans: List<TruthGuardPlan>, activePlanId: String, isAdmin: Boolean, onOpenPlans: () -> Unit) {
-    if (plans.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("TruthGuard plans", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        plans.forEach { plan ->
-            val active = !isAdmin && plan.id == activePlanId
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(plan.name, fontWeight = FontWeight.SemiBold)
-                            val price = plan.price.entries.joinToString(" • ") { pair ->
-                                pair.key.replaceFirstChar { it.uppercase() } + ": " + pair.value
-                            }
-                            if (price.isNotBlank()) Text(price, style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (active) AssistChip(onClick = {}, label = { Text("ACTIVE") })
-                    }
-                    if (plan.features.isNotEmpty()) Text(plan.features.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val limitText = plan.limits.entries.joinToString(" • ") { pair ->
-                        pair.key.replaceFirstChar { it.uppercase() } + ": " + pair.value
-                    }
-                    if (limitText.isNotBlank()) Text(limitText, style = MaterialTheme.typography.labelSmall)
-                    if (plan.trialEligible && plan.trialDays > 0) Text(plan.trialDays.toString() + "-day free trial", style = MaterialTheme.typography.labelMedium)
-                    if (!active && !isAdmin && plan.playEligible) TextButton(onClick = onOpenPlans) { Text("Subscribe to Plan") }
-                }
-            }
-        }
-    }
 }

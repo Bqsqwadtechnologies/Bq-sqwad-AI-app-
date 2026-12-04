@@ -46,6 +46,8 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var extended by remember { mutableStateOf(JSONObject()) }
+    var addonsOpen by remember { mutableStateOf(false) }
+    var creditTopupOpen by remember { mutableStateOf(false) }
 
     fun load() {
         error = null
@@ -66,6 +68,16 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
     }
     LaunchedEffect(Unit) { load() }
 
+    if (addonsOpen) {
+        BusinessAddonsSheet(
+            workspaceId = data.optString("workspaceId").takeIf { it.isNotBlank() },
+            onDismiss = { addonsOpen = false },
+            onPurchased = { load() }
+        )
+    }
+    if (creditTopupOpen) {
+        CreditTopupBottomSheet(onDismiss = { creditTopupOpen = false }, onPurchaseCompleted = { load() })
+    }
     if (!loading && data.length() > 0 && !data.optBoolean("accessGranted", false)) {
         BusinessPlanGateView(
             onOpenPlans = onOpenPlans,
@@ -336,12 +348,12 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            item { FilterChip(selected = false, onClick = onOpenPlans, label = { Text("+1,000 Credits", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) }) }
-                            item { FilterChip(selected = false, onClick = onOpenPlans, label = { Text("+50 GB Storage", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) }) }
-                            item { FilterChip(selected = false, onClick = onOpenPlans, label = { Text("Priority Channels", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) }) }
+                            item { FilterChip(selected = false, onClick = { creditTopupOpen = true }, label = { Text("Top up credits", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) }) }
+                            item { FilterChip(selected = false, onClick = { addonsOpen = true }, label = { Text("Storage add-ons", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) }) }
+                            item { FilterChip(selected = false, onClick = { addonsOpen = true }, label = { Text("Advanced add-ons", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) }) }
                         }
                         Button(
-                            onClick = onOpenPlans,
+                            onClick = { addonsOpen = true },
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {

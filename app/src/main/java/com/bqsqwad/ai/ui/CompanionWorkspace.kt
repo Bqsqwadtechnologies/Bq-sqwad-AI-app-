@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bqsqwad.ai.core.WorkspaceApiClient
 import com.bqsqwad.ai.core.ChatApiClient
-import com.bqsqwad.ai.core.PlayBillingClient
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import android.os.Build
@@ -96,28 +95,6 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
 
     val activity = context as? Activity
     var notice by remember { mutableStateOf<String?>(null) }
-    var billing by remember { mutableStateOf<PlayBillingClient?>(null) }
-    DisposableEffect(activity) {
-        if (activity != null) {
-            val manager = PlayBillingClient(activity, onPurchaseState = { state -> notice = state.message })
-            billing = manager
-            manager.start()
-            onDispose { manager.close() }
-        } else {
-            onDispose { }
-        }
-    }
-
-    val onSubscribePlan: (CompanionPlan) -> Unit = { plan ->
-        val mgr = billing
-        if (mgr != null && mgr.isReady()) {
-            val res = mgr.launchPurchase(plan.id)
-            if (res == null) onOpenPlans()
-        } else {
-            onOpenPlans()
-        }
-    }
-
     var selectedTab by remember { mutableIntStateOf(0) }
     var showControlsDrawer by remember { mutableStateOf(false) }
     var pastedAttachment by remember { mutableStateOf<PastedTextFile?>(null) }
@@ -153,7 +130,6 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
 
     var currentPlan by remember { mutableStateOf<CompanionPlan?>(null) }
     var catalogPlans by remember { mutableStateOf<List<CompanionPlan>>(emptyList()) }
-    var isRedirectedNoPlan by remember { mutableStateOf(false) }
     var cloudSyncStatus by remember { mutableStateOf("Synced with BQ SQWAD AI Cloud") }
 
     val messages = remember { mutableStateListOf<CompanionMessage>() }
@@ -209,7 +185,9 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     } == true
 
     val isFreePlan = currentPlan?.id == "companionfree" || currentPlan?.id == "companion_free"
-    val memoryUnlocked = accessLoadedSuccessfully && (adminTestMode || hasPlan("companionbasic", "companionplus", "companionpremium", "companionultimate", "companion_basic", "companion_plus", "companion_premium", "companion_ultimate"))
+    // Companion memory and history are included for everyone. Usage is billed
+    // in shared credits by the server; the user's own switches still apply.
+    val memoryUnlocked = true
 
     LaunchedEffect(accessRefresh) {
         loadingAccess = true
@@ -255,7 +233,6 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
             else -> "companionfree"
         }
 
-        isRedirectedNoPlan = (activeEntitlement == null && !adminTestMode && catalogPlans.isNotEmpty() && catalogPlans.none { it.id == "companionfree" })
         currentPlan = plans.firstOrNull { it.id.equals(activePlanId, ignoreCase = true) } ?: plans.firstOrNull { it.id == "companionfree" }
 
         // Expiring condition: trialing with <= 2 days or grace state
@@ -263,24 +240,19 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
         val trialDays = currentPlan?.trialDays ?: 0
         isExpiring = state == "grace" || (state == "trialing" && trialDays <= 2)
 
-        val memoryPlanEligible = adminTestMode ||
-                (currentPlan?.id?.lowercase()?.let {
-                    it in setOf("companionbasic", "companionplus", "companionpremium", "companionultimate")
-                } == true)
-
-        accessLoadedSuccessfully = currentPlan != null
+        accessLoadedSuccessfully = true
         loadingAccess = false
 
         scope.launch {
             supervisorScope {
                 val settingsTask = async { runCatching { withTimeoutOrNull(5_000L) { api.companionSettings() } }.getOrNull() }
                 val profileTask = async { runCatching { withTimeoutOrNull(5_000L) { api.companionProfile() } }.getOrNull() }
-                val historyTask = if (currentPlan?.id != "companionfree" && currentPlan != null) async {
+                val historyTask = async {
                     runCatching { withTimeoutOrNull(6_000L) { api.companionHistory() } }.getOrNull()
-                } else null
-                val memoryTask = if (memoryPlanEligible) async {
+                }
+                val memoryTask = async {
                     runCatching { withTimeoutOrNull(5_000L) { api.companionMemory() } }.getOrNull()
-                } else null
+                }
 
                 runCatching { settingsTask.await() }?.getOrNull()?.let { response ->
                     val settings = response?.optJSONObject("settings") ?: JSONObject()
@@ -310,10 +282,8 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         }
                     }
                 }
-                runCatching { memoryTask?.await() }?.getOrNull()?.let { response ->
-                    memoryEnabled = response?.optBoolean("enabled", false) == true
-                } ?: run {
-                    if (!memoryPlanEligible) memoryEnabled = false
+                runCatching { memoryTask.await() }.getOrNull()?.let { response ->
+                    memoryEnabled = response.optBoolean("enabled", true)
                 }
                 cloudSyncStatus = "Cloud Sync Active • Synchronized with Web"
             }
@@ -444,65 +414,6 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
         return
     }
 
-    // No Active Plan Redirection
-    if (isRedirectedNoPlan) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    BqLogo(56.dp)
-                    Text(
-                        "Welcome to BQ SQWAD AI Companion",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        "An active Companion Plan or Free Mode is required to connect with AI Companion.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(
-                        onClick = onOpenPlans,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.ShoppingCart, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("View Plan Catalog & Subscribe")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            isRedirectedNoPlan = false
-                            currentPlan = catalogPlans.firstOrNull { it.id == "companionfree" }
-                                ?: CompanionPlan("companionfree", "Companion Free", mapOf("Free" to "₦0"), listOf("Caring text conversation", "AI Companion"), 0, false)
-                            notice = "Switched to Free Mode. AI Companion is ready."
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Start with Free Mode")
-                    }
-                }
-            }
-        }
-        return
-    }
 
     Column(
         Modifier
@@ -590,7 +501,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    currentPlan?.name ?: "Companion Plan",
+                                    if (isFreePlan || currentPlan == null) "AI Companion" else (currentPlan?.name ?: "AI Companion"),
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelLarge
                                 )
@@ -602,7 +513,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                         color = MaterialTheme.colorScheme.tertiaryContainer
                                     ) {
                                         Text(
-                                            "Free Mode Active",
+                                            "Shared credits",
                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -611,7 +522,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                 }
                             }
                             Text(
-                                if (isFreePlan) "Standard Goodshina chat · Upgrade to unlock full memory"
+                                if (isFreePlan) "Memory & history included · usage billed in shared credits"
                                 else "Memory & cloud history synchronized across app & web",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -620,30 +531,15 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                             )
                         }
 
-                        // Blinking/pulsing upgrade button when expiring or on free tier
-                        if (isExpiring || isFreePlan) {
-                            Button(
-                                onClick = onOpenPlans,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isExpiring) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                ),
-                                modifier = Modifier
-                                    .padding(start = 8.dp)
-                                    .alpha(if (isExpiring) blinkingAlpha else 1f)
-                            ) {
-                                Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isExpiring) "Upgrade" else "Upgrade", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
-                            }
-                        } else if (currentPlan?.id != "companionultimate") {
-                            OutlinedButton(
-                                onClick = onOpenPlans,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.padding(start = 8.dp)
-                            ) {
-                                Text("Manage", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
-                            }
+                        // Usage is paid with shared credits; top up without leaving Companion.
+                        Button(
+                            onClick = { showTopupSheet = true },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.padding(start = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Top up", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -693,7 +589,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         ) {
                             Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Plans & Sync", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text("Credits & Sync", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -789,7 +685,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                             )
                                         }
                                         Text(
-                                            "AI Companion is ready to listen, reflect and support your day. Responses are cached to protect tokens, and full memory is available on eligible plans.",
+                                            "AI Companion is ready to listen, reflect and support your day. Responses are cached to protect tokens, and memory is included for everyone.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1163,8 +1059,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                     Text("Tool 3: Memory Vault & Continuity", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                                 }
                                 Text(
-                                    if (memoryUnlocked) "Companion Memory is active. Goodshina retains context you share to provide continuity across sessions."
-                                    else "Memory is locked on the Free tier. Upgrade to Companion Basic or higher to enable conversation memory.",
+                                    "Companion Memory is included for everyone. Goodshina retains context you share to provide continuity across sessions. Turn it off any time.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1186,12 +1081,6 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                                 }
                                             }
                                         )
-                                    }
-                                } else {
-                                    Button(onClick = onOpenPlans, shape = RoundedCornerShape(10.dp)) {
-                                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Unlock Memory", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
@@ -1315,7 +1204,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Each plan is synchronized between the mobile app and website repository. Storage buckets store conversation history and media seamlessly.",
+                            "Your Companion settings, memory and history are synchronized between the mobile app and the website.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1343,48 +1232,24 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                         }
                     }
 
-                    // Render plans
-                    items(catalogPlans, key = { it.id }) { plan ->
-                        val isCurrent = currentPlan?.id == plan.id
+                    // Companion is billed in shared credits; no plan purchase here.
+                    item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
-                            border = if (isCurrent) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isCurrent) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-                            )
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(plan.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                    if (isCurrent) {
-                                        BqStatusBadge("ACTIVE")
-                                    }
+                                Text("Shared credits", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Companion chat, check-ins, memory and history are included for everyone. Each reply is billed in shared credits from real token usage (up to 2,000 input and 1,000 output tokens per turn).",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                if (!isFreePlan && currentPlan != null && !adminTestMode) {
+                                    Text("Your ${currentPlan?.name} subscription stays active and continues to cover Companion until it ends.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 }
-
-                                val priceDisplay = plan.price.entries.joinToString(" • ") { (k, v) -> "$k: $v" }
-                                    .ifBlank { if (plan.id == "companionfree") "Free Mode" else "View in Billing" }
-                                Text(priceDisplay, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-
-                                plan.features.forEach { feat ->
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                                        Text(feat, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-
-                                if (!isCurrent) {
-                                    Button(
-                                        onClick = { onSubscribePlan(plan) },
-                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        Text("Subscribe to ${plan.name}")
-                                    }
+                                Button(onClick = { showTopupSheet = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(10.dp)) {
+                                    Text("Top up credits")
                                 }
                             }
                         }

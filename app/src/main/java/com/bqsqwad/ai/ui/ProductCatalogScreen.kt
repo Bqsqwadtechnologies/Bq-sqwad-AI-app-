@@ -314,7 +314,7 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
         module !in setOf("learning-capability") &&
             !module.contains("capability") &&
             module !in retiredConsumerModules &&
-            (selectedCategory == "business" || module !in businessAddonModules)
+            module !in businessAddonModules
     }
     val creditPackOrder = orderCanonicalCreditPackIds(customerPlanModules.map { it.id })
     val creditPacks = customerPlanModules.filter { it.id in creditPackOrder }
@@ -322,7 +322,7 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
     val nonCreditCustomerPlans = customerPlanModules.filter { it.module.lowercase(java.util.Locale.ROOT) != "credits" }
     // Deprecated consumer feature plans migrated to unified credit billing
     val categorySpecs = listOf(
-        Triple("business", "Business AI", setOf("business", "business-addon", "business-addons")),
+        Triple("business", "Business AI", setOf("business")),
         Triple("organization", "Organization Studio", setOf("organization", "organization-studio")),
         Triple("data-analysis", "Data Analyst", setOf("data-analysis", "data-analyst"))
     ).filter { spec -> nonCreditCustomerPlans.any { it.module.equalsAnyCatalogModule(spec.third) } }

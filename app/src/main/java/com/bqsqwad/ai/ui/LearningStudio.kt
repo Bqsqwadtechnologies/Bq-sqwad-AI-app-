@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bqsqwad.ai.core.PlayBillingClient
 import com.bqsqwad.ai.core.WorkspaceApiClient
 import com.bqsqwad.ai.core.copyToClipboard
 import kotlinx.coroutines.launch
@@ -81,7 +80,7 @@ private val LEARNING_MODES = listOf(
     ModeInfo("Lesson", "Full Lesson", Icons.Default.MenuBook, "Structured conceptual lesson"),
     ModeInfo("Revision", "Revision & Notes", Icons.Default.Bolt, "High-yield study summaries & formulas"),
     ModeInfo("Quiz", "Self-Test Quiz", Icons.Default.Quiz, "Interactive test with automated grading"),
-    ModeInfo("Exam", "Exam Prep", Icons.Default.Timer, "Past-paper questions & marking rubric", "learnscholar")
+    ModeInfo("Exam", "Exam Prep", Icons.Default.Timer, "Past-paper questions & marking rubric")
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -93,7 +92,6 @@ fun CompleteLearningStudioWorkspace(
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
-    var billing by remember { mutableStateOf<PlayBillingClient?>(null) }
 
     var plans by remember { mutableStateOf<List<LearningPlanUi>>(emptyList()) }
     var activePlanId by remember { mutableStateOf("explorer") }
@@ -124,16 +122,26 @@ fun CompleteLearningStudioWorkspace(
     val isAdminBypass = normalizedPlan == "admin-unlimited"
     // Learning no longer sells plans: every mode and tool is available, funded
     // by the free monthly allowance first and then the shared credit balance.
-    val isScholarPlus = true
-    val isFamilyPlus = true
-    val isSchoolPlus = true
     var learningCredits by remember { mutableStateOf<Double?>(null) }
     var showTopupSheet by remember { mutableStateOf(false) }
+    // Server-selected pricing: Exam Prep uses the admin-set exam multiplier (default 3×).
+    var examMultiplier by remember { mutableStateOf(3.0) }
+    var allowanceIn by remember { mutableStateOf<Int?>(null) }
+    var allowanceOut by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(refreshKey) {
         learningCredits = runCatching {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WorkspaceApiClient().credits() }
                 .optDouble("available", 0.0)
         }.getOrNull() ?: learningCredits
+        runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WorkspaceApiClient().consumerBillingStatus() }
+        }.getOrNull()?.let { status ->
+            status.optJSONObject("multipliers")?.optJSONObject("learning_studio")?.optDouble("exam", 3.0)?.let { if (it > 0) examMultiplier = it }
+            status.optJSONObject("allowances")?.optJSONObject("learning_studio")?.let {
+                allowanceIn = it.optInt("remainingInputTokens", 0)
+                allowanceOut = it.optInt("remainingOutputTokens", 0)
+            }
+        }
     }
 
     val activePlan = plans.firstOrNull { it.id == normalizedPlan || it.id == activePlanId }
@@ -187,55 +195,11 @@ fun CompleteLearningStudioWorkspace(
 
     LaunchedEffect(refreshKey) { refresh() }
 
-    DisposableEffect(activity) {
-        if (activity != null) {
-            val manager = PlayBillingClient(activity, onPurchaseState = { state -> error = state.message })
-            billing = manager
-            manager.start()
-            onDispose { manager.close() }
-        } else {
-            onDispose { }
-        }
-    }
-
-    fun buyLearningPlan(planId: String) {
-        val plan = plans.firstOrNull { it.id == planId }
-        val productId = plan?.productId
-        val manager = billing
-        when {
-            plan == null -> error = "The selected Learning plan is not available in the current catalog. Refresh and try again."
-            !plan.playEligible -> error = "Secure checkout is not enabled for this Learning plan."
-            productId.isNullOrBlank() -> error = "Product is not configured for this Learning plan."
-            manager == null -> error = "Checkout is still initializing. Please wait and try again."
-            else -> {
-                error = "Preparing secure checkout…"
-                manager.refreshProductThen(productId, "subs") { available ->
-                    if (!available) {
-                        error = "Could not load this Learning subscription. Check your connection and retry."
-                    } else {
-                        val basePlan = plan.basePlans.firstOrNull()
-                        val result = manager.launchPurchase(productId, basePlan)
-                        if (result == null || result.responseCode != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) {
-                            error = "Checkout could not be opened for this Learning plan. Please retry."
-                        } else {
-                            error = null
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     fun runSession(customGoal: String? = null, customMode: String? = null, toolFeature: String? = null) {
         val input = (customGoal ?: goal).trim()
         if (input.isBlank() || busy) return
         val effectiveMode = customMode ?: mode
         val effectiveFeature = toolFeature ?: activeTool
-
-        if (effectiveMode.lowercase() in setOf("exam", "timed exam", "past paper") && !isScholarPlus) {
-            error = "Exam mode is included with Scholar, Family Academy and School plans."
-            return
-        }
 
         busy = true
         error = null
@@ -434,13 +398,16 @@ fun CompleteLearningStudioWorkspace(
                             BqLogo(36.dp)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            BqStatusBadge("Free monthly allowance")
+                            BqStatusBadge(
+                                if (allowanceIn != null && allowanceOut != null) "Free this month: ${allowanceIn} in / ${allowanceOut} out tokens"
+                                else "Free monthly allowance"
+                            )
                             BqStatusBadge("$lessonsCompleted completed")
                             BqStatusBadge("$quizzesCompleted quizzes")
                         }
                         Text(
                             "Credits: " + (learningCredits?.let { "%.2f".format(it) } ?: "…") +
-                                " · after the free allowance, lessons use credits based on length.",
+                                " · after the free allowance, lessons use credits based on length. Exam Prep is billed at ${formatMultiplier(examMultiplier)}.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -488,22 +455,17 @@ fun CompleteLearningStudioWorkspace(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(LEARNING_MODES) { item ->
                     val selected = mode == item.id
-                    val isGated = item.minPlanRequired == "learnscholar" && !isScholarPlus
                     FilterChip(
                         selected = selected,
                         onClick = {
-                            if (isGated) {
-                                error = "Exam prep is included with Scholar, Family and School plans."
-                            } else {
-                                mode = item.id
-                                activeTool = null
-                                error = null
-                            }
+                            mode = item.id
+                            activeTool = null
+                            error = null
                         },
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(item.icon, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(if (isGated) "${item.name} • Upgrade" else item.name)
+                                Text(if (item.id == "Exam") "${item.name} · ${formatMultiplier(examMultiplier)}" else item.name)
                             }
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -542,23 +504,18 @@ fun CompleteLearningStudioWorkspace(
                 // Worksheets
                 item {
                     val active = activeTool == "worksheets"
-                    val locked = !isScholarPlus
                     FilterChip(
                         selected = active,
                         onClick = {
-                            if (locked) {
-                                error = "Worksheet generation is included in Scholar, Family and School plans."
-                            } else {
-                                activeTool = if (active) null else "worksheets"
-                                if (!active) {
-                                    if (goal.isBlank()) goal = "Generate a printable practice worksheet with 5 graded questions and answer key for: "
-                                }
+                            activeTool = if (active) null else "worksheets"
+                            if (!active) {
+                                if (goal.isBlank()) goal = "Generate a printable practice worksheet with 5 graded questions and answer key for: "
                             }
                         },
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(if (locked) "Worksheet Gen • Locked" else "Worksheet Gen")
+                                Text("Worksheet Gen")
                             }
                         }
                     )
@@ -567,24 +524,19 @@ fun CompleteLearningStudioWorkspace(
                 // Parent Dashboard / Report
                 item {
                     val active = activeTool == "parent_dashboard"
-                    val locked = !isFamilyPlus
                     FilterChip(
                         selected = active,
                         onClick = {
-                            if (locked) {
-                                error = "Parent progress reports require Family Academy or School plan."
-                            } else {
-                                activeTool = if (active) null else "parent_dashboard"
-                                if (!active) {
-                                    goal = "Generate a comprehensive weekly parent progress summary and study recommendations for our recent lessons in " + subject + "."
-                                    runSession(goal, "Lesson", "parent_dashboard")
-                                }
+                            activeTool = if (active) null else "parent_dashboard"
+                            if (!active) {
+                                goal = "Generate a comprehensive weekly parent progress summary and study recommendations for our recent lessons in " + subject + "."
+                                runSession(goal, "Lesson", "parent_dashboard")
                             }
                         },
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Default.Assessment, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(if (locked) "Parent Report • Locked" else "Parent Report")
+                                Text("Parent Report")
                             }
                         }
                     )
@@ -593,25 +545,20 @@ fun CompleteLearningStudioWorkspace(
                 // Verifiable Certificates
                 item {
                     val active = activeTool == "certificates"
-                    val locked = !isFamilyPlus
                     FilterChip(
                         selected = active,
                         onClick = {
-                            if (locked) {
-                                error = "Achievement certificates require Family Academy or School plan."
-                            } else {
-                                activeTool = if (active) null else "certificates"
-                                if (!active) {
-                                    val certCode = "BQ-CERT-" + UUID.randomUUID().toString().take(8).uppercase()
-                                    goal = "Create an official achievement certificate for mastering core topics in " + subject + ". Include verification code " + certCode + ", skills verified, and commendation statement."
-                                    runSession(goal, "Lesson", "certificates")
-                                }
+                            activeTool = if (active) null else "certificates"
+                            if (!active) {
+                                val certCode = "BQ-CERT-" + UUID.randomUUID().toString().take(8).uppercase()
+                                goal = "Create an official achievement certificate for mastering core topics in " + subject + ". Include verification code " + certCode + ", skills verified, and commendation statement."
+                                runSession(goal, "Lesson", "certificates")
                             }
                         },
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Default.MilitaryTech, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(if (locked) "Certificate • Locked" else "Issue Certificate")
+                                Text("Issue Certificate")
                             }
                         }
                     )
@@ -620,23 +567,18 @@ fun CompleteLearningStudioWorkspace(
                 // Teacher Lesson Planner
                 item {
                     val active = activeTool == "classes"
-                    val locked = !isSchoolPlus
                     FilterChip(
                         selected = active,
                         onClick = {
-                            if (locked) {
-                                error = "Classroom lesson planning requires School & Tutor plan."
-                            } else {
-                                activeTool = if (active) null else "classes"
-                                if (!active) {
-                                    if (goal.isBlank()) goal = "Create a 45-minute structured classroom lesson plan with objectives, board examples, group activity and exit ticket for: "
-                                }
+                            activeTool = if (active) null else "classes"
+                            if (!active) {
+                                if (goal.isBlank()) goal = "Create a 45-minute structured classroom lesson plan with objectives, board examples, group activity and exit ticket for: "
                             }
                         },
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Default.Class, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(if (locked) "Lesson Planner • Locked" else "Classroom Planner")
+                                Text("Classroom Planner")
                             }
                         }
                     )
@@ -878,3 +820,6 @@ fun CompleteLearningStudioWorkspace(
         )
     }
 }
+
+internal fun formatMultiplier(value: Double): String =
+    if (value % 1.0 == 0.0) "${value.toInt()}×" else "${"%.2f".format(value).trimEnd('0').trimEnd('.')}×"
