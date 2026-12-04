@@ -32,7 +32,7 @@ import { assertPublicCapabilityAllowed } from "./capability-policy.js";
 import { normalizeHistoryMessages } from "./history-policy.js";
 import { currentDailyFreeCredits, shouldRestoreDailyFreeCredits, DEFAULT_FREE_CREDIT_TIME_ZONE } from "./credit-cycle.js";
 import { WELCOME_CREDIT_AMOUNT, isEligibleForWelcomeCredits, firebaseCreatedAtMillis } from "./welcome-credit.js";
-import { playCatalog, verifyPlayPurchase } from "./google-play.js";
+import { playCatalog, verifyPlayPurchase, PLAY_TO_WEB_ADDON_ID } from "./google-play.js";
 import { handlePlayRtdn, reaggregateRootEntitlement } from "./play-rtdn.js";
 import { appendVaultMessage, exportBusinessVaultJsonl, redactForVault } from "./business-vault-native.js";
 import { COMMERCIAL_CATALOG, canonicalPlayMappings, mergeCommercialCatalog } from "./plan-catalog-native.js";
@@ -56,6 +56,8 @@ import { runtimeCreate, runtimeList, runtimeUpdate, runtimeAudit } from "./runti
 import { createTrainingAssetUploadSession, inspectTrainingAssetObject, deleteTrainingAssetObject, createTrainingAssetDownloadAuthorization, downloadTrainingAssetObject, uploadTrainingAssetObject } from "./training-assets.js";
 import { socialStart, socialCallback, listSocialAccounts, manageXAction, tiktokProfile, tiktokVideos, publishTikTok } from "./social.js";
 import { computeHold, computeSettlement, splitCreditBuckets } from "./billing-hold.js";
+import { canonicalConsumerFeature, resolvePricingMode, resolveModeMultiplier, applyModeMultiplier, sanitizeModeMultiplierConfig, isFreeTierPlanId, PRICING_MODE_CONFIG_PATH, CONSUMER_FEATURE_MODES, DEFAULT_ADVANCED_MODE_MULTIPLIER, COMPANION_TURN_CAPS } from "./consumer-pricing-native.js";
+import { meterConsumerRequest, consumerRequestId, readAllowanceStatus, readModeMultiplierConfig } from "./consumer-metering-native.js";
 import { calculateLiveHeartbeatCharge } from "./live-billing.js";
 import { recoverStreamFailure } from "./stream-delivery.js";
 import { teamMembers, teamInvite, teamRemove, teamRequestChargeAccount, teamApproveCharge, teamAcceptInvite } from "./team-workspace-native.js";
@@ -833,9 +835,9 @@ const ADMIN_SEED_DEFAULTS = [
   },
   {
     "operation": "web.search",
-    "label": "Tavily search · per returned website",
+    "label": "Tavily search · per unique website",
     "credits": 0,
-    "creditsPerUnit": 0.2,
+    "creditsPerUnit": 0.6,
     "unit": "page"
   },
   {
@@ -1726,6 +1728,7 @@ async function isCanonicalPlanCovered(uid, capabilityName) {
     const state = String(plan.state || "").toLowerCase();
     const expiry = plan.expiresAt ? Date.parse(String(plan.expiresAt)) : NaN;
     if (!["active", "trialing", "grace"].includes(state) || (Number.isFinite(expiry) && expiry <= now)) return false;
+    if (isFreeTierPlanId(plan.planId || plan.id)) return false;
     const included = (Array.isArray(plan.includedFeatures) ? plan.includedFeatures : [])
       .map(value => String(value || "").trim().toLowerCase().replace(/-/g, "_"));
     return included.includes("*") || included.includes(capability);
@@ -1735,7 +1738,7 @@ async function isCanonicalPlanCovered(uid, capabilityName) {
 function isSubscriptionCoveredCapability(profile, capabilityName) {
   const expiresAt = Date.parse(String(profile?.subExpiresAt || ""));
   const planId = String(profile?.subscriptionPlan || "").trim().toLowerCase();
-  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() || !planId || /^(free|none|trial-free)$/.test(planId)) return false;
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() || !planId || isFreeTierPlanId(planId)) return false;
 
   const capability = String(capabilityName || "").trim().toLowerCase().replace(/-/g, "_");
   const explicit = [
@@ -1775,7 +1778,10 @@ async function chargeCredits(uid, amount, capabilityName, adminUser = null, opti
   const currentProfile = await readCanonicalUserBalance(uid);
   if (!currentProfile) throw new Error("Account not found.");
   if (Number(currentProfile.suspended || 0) === 1) throw new Error("Your account is suspended.");
-  const planWorkspaceCapabilities = new Set(["business_ai","truth_guard","learning_studio","companion","companion_checkin","life_matters","frontier_lab","data_analyst","data_analysis_workspace"]);
+  // Business AI keeps its workspace-plan coverage. Consumer features are
+  // metered through meterConsumerRequest(); historical paid consumer plans are
+  // honoured there and by isCanonicalPlanCovered/isSubscriptionCoveredCapability.
+  const planWorkspaceCapabilities = new Set(["business_ai"]);
   if (planWorkspaceCapabilities.has(String(capabilityName || "").trim().toLowerCase())) return { reservationId: null, amount: 0, planCovered: true };
   if (await isCanonicalPlanCovered(uid, capabilityName) || isSubscriptionCoveredCapability(currentProfile, capabilityName)) {
     return { reservationId: null, amount: 0, planCovered: true };
@@ -1797,6 +1803,10 @@ async function chargeCredits(uid, amount, capabilityName, adminUser = null, opti
     const spendableBalance = options.purchasedOnly
       ? balance.permanent + balance.subscription
       : balance.total;
+    if (options.requireFull && spendableBalance + 1e-9 < charge) {
+      // Consumer overage reservations must be covered in full before generation.
+      throw Object.assign(new Error("out_of_credits"), { httpStatus: 402, safeError: "out_of_credits", requiredCredits: charge, balance: spendableBalance });
+    }
     if (options.allowFractional) {
       const h = computeHold({ balanceTotal: spendableBalance, estimate: charge });
       if (!h.ok) throw Object.assign(new Error("out_of_credits"), { httpStatus: 402, safeError: "out_of_credits" });
@@ -2083,12 +2093,22 @@ async function withSharedCreditCharge(user, capabilityName, action, modelRegistr
   }
 }
 
-export const RETIRED_CONSUMER_MODULES = new Set(["companion", "learning", "truthguard", "life-mathis", "lifematters", "frontier"]);
+export const RETIRED_CONSUMER_MODULES = new Set(["companion", "learning", "truthguard", "truth-guard", "life-mathis", "lifemathis", "lifematters", "frontier"]);
+// Business add-ons are sold only inside the Business AI workspace
+// (/business/addons). They must never appear in the general catalog.
+export const BUSINESS_ADDON_MODULES = new Set(["business-addon", "business-addons"]);
+// Exact Google Play product IDs. Underscores are valid Play IDs
+// (addon_credits_25 ... addon_credits_500) and must never be stripped.
+export const PLAY_PRODUCT_ID_PATTERN = /^[a-z0-9_-]+$/;
+export function isValidPlayProductId(value) {
+  return typeof value === "string" && PLAY_PRODUCT_ID_PATTERN.test(value);
+}
 export function isPublicCatalogPlan(x) {
-  if (!x.visible || !x.active) return false;
+  if (!x || !x.visible || !x.active) return false;
   const id = String(x.id || "").toLowerCase();
   const name = String(x.name || "").toLowerCase();
   const module = String(x.module || "").toLowerCase();
+  if (BUSINESS_ADDON_MODULES.has(module)) return false;
   // Consumer workspace plans (Companion, Learning, TruthGuard, Life Mathis,
   // Frontier) are no longer sold: those features run on the free monthly
   // allowance plus the shared credit balance. Their definitions and Play
@@ -2144,13 +2164,12 @@ async function nativeCatalog(forceFresh = false) {
       return fallback;
     }
   };
-  const [plans, planCatalog, playCatalogConfig, features, bindings, addOns, businessPricing] = await Promise.all([
+  const [plans, planCatalog, playCatalogConfig, features, bindings, businessPricing] = await Promise.all([
     readOptional("legacy_plans_unavailable", () => firestoreQuery("plans", { filters: [{ field: { fieldPath: "active" }, op: "EQUAL", value: { booleanValue: true } }], limit: 100 }), []),
     readOptional("admin_catalog_unavailable", () => firestoreGet("planCatalog/config"), null),
     readOptional("play_mappings_unavailable", () => firestoreGet("playCatalog/config"), null),
     readOptional("feature_registry_unavailable", () => firestoreQuery("featureRegistry", { limit: 100 }), []),
     readOptional("feature_bindings_unavailable", () => firestoreQuery("planFeatureBindings", { limit: 100 }), []),
-    readOptional("addons_unavailable", () => firestoreQuery("addOns", { filters: [{ field: { fieldPath: "enabled" }, op: "EQUAL", value: { booleanValue: true } }], limit: 100 }), []),
     readOptional("business_pricing_unavailable", () => firestoreGet("config/businessPricing"), null)
   ]);
   const safePlan = (id, data = {}) => ({
@@ -2213,7 +2232,7 @@ async function nativeCatalog(forceFresh = false) {
     consumable: p.consumable === true,
     billingPeriod: p.billingPeriod ? String(p.billingPeriod) : null,
     priceUsd: p.priceUsd == null ? null : Number(p.priceUsd)
-  })).filter(p => p.enabled && p.productId && visiblePlanIds.has(p.planId) && /^[a-z0-9-]+$/.test(p.productId) && (p.productType === "subs" || p.productType === "inapp") );
+  })).filter(p => p.enabled && p.productId && visiblePlanIds.has(p.planId) && isValidPlayProductId(p.productId) && (p.productType === "subs" || p.productType === "inapp") );
   const featureRows = features.map(x => ({
     id: String(x.__name || "").split("/").pop(),
     name: String(x.name || x.title || String(x.__name || "").split("/").pop()),
@@ -2234,15 +2253,6 @@ async function nativeCatalog(forceFresh = false) {
     note: x.note ? String(x.note) : null,
     version: Number(x.version || 1)
   }));
-  const addOnRows = addOns.map(x => ({
-    id: String(x.__name || "").split("/").pop(),
-    name: String(x.name || String(x.__name || "").split("/").pop()),
-    description: String(x.description || ""),
-    type: String(x.type || ""),
-    enabled: x.enabled !== false,
-    eligiblePlanIds: Array.isArray(x.eligiblePlanIds) ? x.eligiblePlanIds.map(String) : [],
-    quantityTiers: Array.isArray(x.quantityTiers) ? x.quantityTiers : []
-  }));
   return {
     version: Math.max(1, Number(planCatalog?.version || playCatalogConfig?.version || COMMERCIAL_CATALOG.version || 1)),
     catalogStatus: { degraded: catalogWarnings.length > 0, warnings: catalogWarnings },
@@ -2260,9 +2270,73 @@ async function nativeCatalog(forceFresh = false) {
       })),
     features: featureRows,
     bindings: bindingRows,
-    addOns: addOnRows,
+    // Business add-ons are served only by the authenticated /business/addons endpoint.
     businessPricingConfigured: businessPricing !== null,
     businessPricing: businessPricing || null
+  };
+}
+
+
+// Business AI add-ons, scoped to the caller's Business workspace. This is the
+// only place Business add-ons are exposed; the general catalog never lists them.
+export function businessAddonRowsFromCatalog(catalog) {
+  const merged = mergeCommercialCatalog(catalog);
+  return Object.values(merged.sections || {}).flat()
+    .filter(row => row && typeof row === "object" && BUSINESS_ADDON_MODULES.has(String(row.module || "").toLowerCase()) && row.active !== false);
+}
+async function businessAddonsForWorkspace(user, workspaceId) {
+  const workspace = await businessWorkspace(user.uid, { workspaceId: workspaceId || undefined });
+  const planCatalog = await firestoreGet("planCatalog/config").catch(() => null);
+  const playConfig = await firestoreGet("playCatalog/config").catch(() => null);
+  const rows = businessAddonRowsFromCatalog(planCatalog?.catalog);
+  const addonIds = new Set(rows.map(row => String(row.id)));
+  const configured = (Array.isArray(playConfig?.products) ? playConfig.products : []).filter(p => p && p.enabled === true && addonIds.has(String(p.planId || "")));
+  const configuredKeys = new Set(configured.map(p => String(p.planId || "") + "|" + String(p.basePlanId || "")));
+  const mappings = [
+    ...configured,
+    ...canonicalPlayMappings(planCatalog?.catalog?.sections ? planCatalog.catalog : COMMERCIAL_CATALOG)
+      .filter(p => addonIds.has(String(p.planId || "")) && !configuredKeys.has(String(p.planId || "") + "|" + String(p.basePlanId || "")))
+  ].filter(p => isValidPlayProductId(String(p.productId || "")) && (p.productType === "subs" || p.productType === "inapp"));
+  // Same store as the website's add-on checkout (businessAddons/{uid}), so a
+  // purchase on either surface shows as owned on both.
+  const addonDoc = await firestoreGet("businessAddons/" + user.uid).catch(() => null);
+  let addonItems = [];
+  try { addonItems = JSON.parse(String(addonDoc?.json || "[]")); } catch { addonItems = []; }
+  const now = Date.now();
+  const ownedByPlan = new Map();
+  for (const item of Array.isArray(addonItems) ? addonItems : []) {
+    if (!item || Date.parse(String(item.expiresAt || 0)) <= now) continue;
+    const planId = String(item.playPlanId || Object.entries(PLAY_TO_WEB_ADDON_ID).find(([, webId]) => webId === item.id)?.[0] || item.id || "");
+    if (!addonIds.has(planId)) continue;
+    ownedByPlan.set(planId, { quantity: Math.max(1, Number(item.quantity || 1)), expiresAt: String(item.expiresAt) });
+  }
+  const eligible = workspace.accessGranted === true;
+  return {
+    workspaceId: workspace.workspaceId,
+    planId: workspace.planId || "",
+    accessGranted: eligible,
+    adminTest: workspace.adminTest === true,
+    items: rows.map(row => {
+      const owned = ownedByPlan.get(String(row.id)) || { quantity: 0, expiresAt: null };
+      return {
+        id: String(row.id),
+        name: String(row.name || ""),
+        description: String(row.description || ""),
+        features: Array.isArray(row.features) ? row.features.map(String) : [],
+        productType: String(row.productType || "subs"),
+        billingPeriods: Array.isArray(row.billingPeriods) ? row.billingPeriods.map(String) : [],
+        eligible,
+        quantity: owned.quantity,
+        expiresAt: owned.expiresAt
+      };
+    }),
+    products: mappings.map(p => ({
+      planId: String(p.planId || ""),
+      productId: String(p.productId || ""),
+      basePlanId: p.basePlanId ? String(p.basePlanId) : null,
+      productType: String(p.productType || ""),
+      billingPeriod: p.billingPeriod ? String(p.billingPeriod) : null
+    }))
   };
 }
 
@@ -2727,6 +2801,130 @@ async function enforceChatModelEligibility(uid, body, control, user) {
   return { purchasedOnly: modelKey === "bq-codron" && !adminBypass, customerClass };
 }
 
+// ---------------------------------------------------------------------------
+// Consumer shared-credit metering (Companion, TruthGuard, Learning Studio,
+// Frontier Lab, Life Mathis, data analysis). Historical paid plans remain
+// covered until they expire; everyone else uses measured tokens priced by the
+// server-selected rule and admin mode multiplier.
+// ---------------------------------------------------------------------------
+const HISTORICAL_PAID_CONSUMER_PLANS = {
+  companion: new Set(["companionbasic", "companionplus", "companionpremium", "companionultimate"]),
+  truth_guard: new Set(["tgplus", "tgpro", "tgteam"]),
+  learning_studio: new Set(["learnscholar", "learnfamily", "learnschool"]),
+  life_matters: new Set(["lmstandard", "lmultimate"]),
+  frontier_lab: new Set(["frontierexplorer", "frontierpro", "frontierenterprise"])
+};
+const WEBSITE_CONSUMER_SUBS = {
+  truth_guard: { path: uid => "solutionSubs/" + uid + "__truthguard", map: { plus: "tgplus", pro: "tgpro", team: "tgteam" } },
+  life_matters: { path: uid => "solutionSubs/" + uid + "__lifematters", map: { plus: "lmstandard", standard: "lmstandard", pro: "lmultimate", ultimate: "lmultimate" } },
+  learning_studio: { path: uid => "learningSubs/" + uid, map: { scholar: "learnscholar", academy: "learnfamily", family: "learnfamily", school: "learnschool", tutor: "learnschool" } },
+  companion: { path: uid => "solutionSubs/" + uid + "__companion", map: { basic: "companionbasic", plus: "companionplus", premium: "companionpremium", ultimate: "companionultimate" } }
+};
+export function isActivePaidRecord(item, paidIds, now = Date.now()) {
+  const state = String(item?.state || item?.status || "").toLowerCase();
+  const expiryValue = item?.expiresAt || item?.endDate || null;
+  const expiry = expiryValue ? Date.parse(String(expiryValue)) : NaN;
+  const notExpired = !expiryValue || (Number.isFinite(expiry) && expiry > now);
+  const planId = String(item?.planId || item?.id || "").trim().toLowerCase();
+  return ["active", "trialing", "grace"].includes(state) && notExpired && paidIds.has(planId) && !isFreeTierPlanId(planId);
+}
+async function historicalConsumerCoverage(uid, feature) {
+  const canonical = canonicalConsumerFeature(feature);
+  if (await isCanonicalPlanCovered(uid, canonical)) return true;
+  const paidIds = HISTORICAL_PAID_CONSUMER_PLANS[canonical];
+  if (!paidIds) return false;
+  const website = WEBSITE_CONSUMER_SUBS[canonical];
+  const [root, rows, profile, webSub] = await Promise.all([
+    firestoreGet("entitlements/" + uid).catch(() => null),
+    firestoreQuery("plans", { parent: "entitlements/" + uid, limit: 100 }).catch(() => []),
+    firestoreGet("users/" + uid).catch(() => null),
+    website ? firestoreGet(website.path(uid)).catch(() => null) : Promise.resolve(null)
+  ]);
+  if ((Array.isArray(rows) ? rows : []).some(row => isActivePaidRecord(row, paidIds))) return true;
+  if (root && isActivePaidRecord(root, paidIds)) return true;
+  if (webSub) {
+    const mapped = website.map[String(webSub.planId || webSub.id || "").trim().toLowerCase()] || String(webSub.planId || "").trim().toLowerCase();
+    if (isActivePaidRecord({ ...webSub, planId: mapped }, paidIds)) return true;
+  }
+  return isSubscriptionCoveredCapability(profile, canonical);
+}
+function consumerMeteringDeps(env) {
+  return {
+    firestoreGet, firestoreCommit, firestoreSet,
+    chargeCredits, commitCredits, settleCreditReservation, reverseCredits,
+    resolveTokenPricing, calculateTokenCost, normalizeProviderUsage, recordTokenUsage,
+    isAdminBypass: user => adminBypassEnabled(user, env),
+    isHistoricallyCovered: (uid, feature) => historicalConsumerCoverage(uid, feature)
+  };
+}
+export async function runMeteredConsumerAi(env, user, { feature, body = {}, message, system, clientKey, estimatedOutputTokens = 1200, run }) {
+  const requestId = await consumerRequestId(user.uid, feature, clientKey || body.requestId);
+  const estimatedInputTokens = Math.ceil((String(message || "").length + String(system || "").length) / 3.5);
+  return meterConsumerRequest(consumerMeteringDeps(env), {
+    user, feature, body, requestId, providerId: "openai", modelId: "gpt-6-luna",
+    estimatedInputTokens, estimatedOutputTokens,
+    run: run || (async () => {
+      const result = await runProvider(env, { primaryProviderId: "openai", primaryModelId: "gpt-6-luna", fallbackProviderIds: [] }, {
+        message, system, reasoningEffort: resolveTextReasoningEffort(message, feature)
+      });
+      if (!String(result?.text || "").trim()) throw new Error("The AI service returned an empty response.");
+      return result;
+    })
+  });
+}
+globalThis.__bqRunMeteredConsumerAi = runMeteredConsumerAi;
+export function uniqueSearchSites(sources = []) {
+  const sites = new Set();
+  for (const source of sources || []) {
+    try {
+      const hostname = new URL(String(source?.url || "")).hostname.toLowerCase().replace(/^www\./, "");
+      if (hostname) sites.add(hostname);
+    } catch {}
+  }
+  return sites;
+}
+/** Reserve the admin web-search price for the unique sites returned to a consumer feature. */
+async function reserveConsumerSearchCharge(env, user, sources, feature) {
+  const sites = uniqueSearchSites(sources);
+  if (!sites.size || await adminBypassEnabled(user, env)) return { reservationId: null, amount: 0, uniqueSites: sites.size };
+  const rule = await activeGenerationRule("web.search");
+  const amount = Math.round((Number(rule.credits || 0) + Number(rule.creditsPerUnit || 0) * sites.size) * 1e7) / 1e7;
+  if (amount <= 0) return { reservationId: null, amount: 0, uniqueSites: sites.size };
+  const reservation = await chargeCredits(user.uid, amount, "web_search", user, { allowFractional: true, requireFull: true });
+  return { ...reservation, uniqueSites: sites.size, feature: canonicalConsumerFeature(feature) };
+}
+globalThis.__bqConsumerSearch = {
+  reserve: reserveConsumerSearchCharge,
+  commit: (uid, reservationId) => commitCredits(uid, reservationId, "tavily", "Consumer web search"),
+  reverse: (uid, reservationId) => reverseCredits(uid, reservationId)
+};
+async function chatModePricing(capabilityName, body) {
+  if (capabilityName !== "chat") return { pricingMode: "standard", multiplier: 1 };
+  const pricingMode = resolvePricingMode("chat", body || {});
+  if (pricingMode === "standard") return { pricingMode, multiplier: 1 };
+  const config = await readModeMultiplierConfig({ firestoreGet });
+  return { pricingMode, multiplier: resolveModeMultiplier(config, "chat", pricingMode).multiplier };
+}
+const CONSUMER_AI_CAPABILITIES = new Set(["life_matters", "frontier_lab", "learning_studio", "data_analyst", "data_analysis_workspace"]);
+async function consumerAi(request, user, body, capabilityName, userMessage) {
+  const env = globalThis.__bqEnv || {};
+  await capability(user.uid, capabilityName);
+  const system = [BQ_APP_KNOWLEDGE, body.system ? String(body.system).slice(0, 4000) : "", workspaceScopeSystemPrompt(capabilityName)].filter(Boolean).join("\n");
+  const result = await runMeteredConsumerAi(env, user, {
+    feature: capabilityName, body, message: userMessage, system,
+    clientKey: request.headers.get("Idempotency-Key") || body.requestId
+  });
+  return {
+    text: String(result.text || "").trim(), providerId: result.providerId, modelId: result.modelId,
+    creditsCharged: Number(result.creditsCharged || 0),
+    pricingMode: result.pricingMode, modeMultiplier: result.multiplier, billing: result.billing,
+    freeAllowanceUsed: result.freeAllowanceUsed === true, freeAllowanceRemaining: result.freeAllowanceRemaining || null,
+    tokenUsage: result.usage ? { ...result.usage, creditsCharged: Number(result.creditsCharged || 0) } : undefined,
+    duplicate: result.duplicate === true,
+    incidentId: crypto.randomUUID()
+  };
+}
+
 async function ai(request, user, body) {
   await enforceRateLimit(user.uid);
   await requireConsent(user.uid);
@@ -2737,77 +2935,11 @@ async function ai(request, user, body) {
   const redirect = await workspaceScopeRedirect(capabilityName, userMessage);
   if (redirect) return json({ ok: true, redirect });
   if (["business", "business_ai", "truth_guard", "companion", "companion_checkin", "organization_studio"].includes(capabilityName)) throw Object.assign(new Error("workspace_plan_route_required"), { httpStatus: 400, safeError: "workspace_plan_route_required" });
-  let workspacePlan = null;
-  if (["life_matters", "frontier_lab", "learning_studio"].includes(capabilityName)) {
-    const env = globalThis.__bqEnv || {};
-    const testing = await firestoreGet("adminAdvancedOptions/admin_testing_mode").catch(() => null);
-    const adminTest = await adminBypassEnabled(user, env) && testing?.enabled === true;
-    const planScope = {
-      life_matters: { module: "life-mathis", ids: new Set(["lifemathisfree", "lmstandard", "lmultimate"]) },
-      frontier_lab: { module: "frontier", ids: new Set(["frontierexplorer", "frontierpro", "frontierenterprise"]) },
-      learning_studio: { module: "learning", ids: new Set(["explorer", "learnscholar", "learnfamily", "learnschool"]) }
-    }[capabilityName];
-    const [rootEntitlement, planRows, learningSubDoc, lifeMattersSubDoc] = await Promise.all([
-      firestoreGet("entitlements/" + user.uid).catch(() => null),
-      firestoreQuery("plans", { parent: "entitlements/" + user.uid, limit: 100 }).catch(() => []),
-      capabilityName === "learning_studio" ? firestoreGet("learningSubs/" + user.uid).catch(() => null) : Promise.resolve(null),
-      capabilityName === "life_matters" ? firestoreGet("solutionSubs/" + user.uid + "__lifematters").catch(() => null) : Promise.resolve(null)
-    ]);
-    const now = Date.now();
-    const isCurrentPlan = item => {
-      const state = String(item?.state || item?.status || "").toLowerCase();
-      const expiryValue = item?.expiresAt || item?.endDate || null;
-      const expiry = expiryValue ? Date.parse(String(expiryValue)) : NaN;
-      const notExpired = !expiryValue || (Number.isFinite(expiry) && expiry > now);
-      const planId = String(item?.planId || item?.id || "").trim().toLowerCase();
-      const module = String(item?.module || "").trim().toLowerCase();
-      return ["active", "trialing", "grace"].includes(state) &&
-        notExpired && planScope.ids.has(planId) && (!module || module === planScope.module);
-    };
-    const matchingPlans = (Array.isArray(planRows) ? planRows : [])
-      .filter(isCurrentPlan)
-      .sort((a, b) => String(b.updatedAt || b.expiresAt || "").localeCompare(String(a.updatedAt || a.expiresAt || "")));
-    const rootPlanId = String(rootEntitlement?.planId || "").trim().toLowerCase();
-    const rootModule = String(rootEntitlement?.module || "").trim().toLowerCase();
-    const rootMatches = planScope.ids.has(rootPlanId) && (!rootModule || rootModule === planScope.module) && isCurrentPlan({ ...rootEntitlement, planId: rootPlanId });
-    let entitlementPlan = matchingPlans[0]
-      ? String(matchingPlans[0].planId || matchingPlans[0].id).trim().toLowerCase()
-      : (rootMatches ? rootPlanId : "");
-    if (!entitlementPlan && capabilityName === "life_matters" && lifeMattersSubDoc) {
-      const lmState = String(lifeMattersSubDoc.status || lifeMattersSubDoc.state || "").toLowerCase();
-      const lmExp = lifeMattersSubDoc.expiresAt ? Date.parse(String(lifeMattersSubDoc.expiresAt)) : NaN;
-      const lmNotExp = !lifeMattersSubDoc.expiresAt || (Number.isFinite(lmExp) && lmExp > now);
-      const rawSub = String(lifeMattersSubDoc.planId || lifeMattersSubDoc.id || "").trim().toLowerCase();
-      const mapped = rawSub === "plus" || rawSub === "standard" ? "lmstandard" : rawSub === "pro" || rawSub === "ultimate" ? "lmultimate" : rawSub;
-      if (["active", "trialing", "grace"].includes(lmState) && lmNotExp && planScope.ids.has(mapped)) {
-        entitlementPlan = mapped;
-      }
-    }
-    if (!entitlementPlan && capabilityName === "learning_studio" && learningSubDoc) {
-      const lState = String(learningSubDoc.status || learningSubDoc.state || "").toLowerCase();
-      const lExp = learningSubDoc.expiresAt ? Date.parse(String(learningSubDoc.expiresAt)) : NaN;
-      const lNotExp = !learningSubDoc.expiresAt || (Number.isFinite(lExp) && lExp > now);
-      const rawSub = String(learningSubDoc.planId || learningSubDoc.id || "").trim().toLowerCase();
-      const mapped = rawSub === "scholar" ? "learnscholar" : rawSub === "academy" || rawSub === "family" ? "learnfamily" : rawSub === "school" || rawSub === "tutor" ? "learnschool" : rawSub;
-      if (["active", "trialing", "grace"].includes(lState) && lNotExp && planScope.ids.has(mapped)) {
-        entitlementPlan = mapped;
-      }
-    }
-    if (capabilityName === "life_matters") {
-      const planId = planScope.ids.has(entitlementPlan) ? entitlementPlan : "lifemathisfree";
-      const monthlyLimit = planId === "lifemathisfree" ? 10 : planId === "lmstandard" ? 300 : Infinity;
-      const monthKey = new Date().toISOString().slice(0, 7);
-      workspacePlan = { planId, monthKey, monthlyLimit, adminTest };
-    } else if (capabilityName === "learning_studio") {
-      const planId = planScope.ids.has(entitlementPlan) ? entitlementPlan : "explorer";
-      const dailyLimit = planId === "explorer" ? 3 : Infinity;
-      const dayKey = new Date().toISOString().slice(0, 10);
-      workspacePlan = { planId, dayKey, dailyLimit, adminTest };
-    } else {
-      if (!adminTest && !planScope.ids.has(entitlementPlan)) throw Object.assign(new Error("frontier_plan_required"), { httpStatus: 403, safeError: "frontier_plan_required" });
-      workspacePlan = { planId: adminTest ? "admin-unlimited" : entitlementPlan, adminTest };
-    }
-  }
+  if (CONSUMER_AI_CAPABILITIES.has(capabilityName)) return json(await consumerAi(request, user, body, capabilityName, userMessage));
+  // Consumer workspaces (Life Mathis, Frontier Lab, Learning Studio, data
+  // analysis) returned above through shared-credit metering; no plan gate
+  // or message-count limit applies to them here.
+  const workspacePlan = null;
   const idem = await loadIdempotentResponse(request, user, "/ai");
   if (idem?.replay) return idem.replay;
   if (idem?.fresh) await firestoreCreate("idempotency/" + idem.hash, { uid:user.uid, status:"pending", createdAt:new Date(), expiresAt:new Date(Date.now()+600000) });
@@ -2887,8 +3019,9 @@ async function ai(request, user, body) {
         ? "The requested memory was not saved because it contained sensitive credentials or payment details. Never claim it was saved."
         : "Long-term memory is enabled. If the user shares a durable project fact, stable preference, goal, or correction that will help in future chats, call remember_fact. Never store credentials, payment details, or sensitive personal details; do not save every transient message.";
   const system = [BQ_APP_KNOWLEDGE, body.system ? String(body.system) : "", workspaceScopeSystemPrompt(capabilityName), memoryInstruction, memory ? "Relevant user memory (use only when helpful and do not invent details):\n" + memory : ""].filter(Boolean).join("\n");
+  const modePricing = await chatModePricing(capabilityName, body);
   const reservationAmount = tokenBilling
-    ? estimateTokenReservation({ message: userMessage, system, pricing: tokenPricing })
+    ? applyModeMultiplier(estimateTokenReservation({ message: userMessage, system, pricing: tokenPricing }), modePricing.multiplier)
     : (control.creditCost || 0);
   const reservation = await chargeCredits(user.uid, reservationAmount, capabilityName, user, {
     allowFractional: tokenBilling,
@@ -2897,12 +3030,6 @@ async function ai(request, user, body) {
   let lifeUsageCounterPath = null;
   let learningUsageCounterPath = null;
   try {
-    if (workspacePlan?.planId && capabilityName === "life_matters" && !workspacePlan.adminTest && Number.isFinite(workspacePlan.monthlyLimit)) {
-      lifeUsageCounterPath = await reserveMonthlyUsageCounter("lifeMathisUsageCounters", user.uid, workspacePlan.monthKey, workspacePlan.planId, workspacePlan.monthlyLimit, "life_mathis_monthly_limit_reached");
-    }
-    if (workspacePlan?.planId && capabilityName === "learning_studio" && !workspacePlan.adminTest && Number.isFinite(workspacePlan.dailyLimit)) {
-      learningUsageCounterPath = await reserveMonthlyUsageCounter("learningStudioUsageCounters", user.uid, workspacePlan.dayKey, workspacePlan.planId, workspacePlan.dailyLimit, "learning_studio_daily_limit_reached");
-    }
     const connectorAwareResult = capabilityName === "chat"
       ? await runConnectorAwareOpenAI(
           globalThis.__bqEnv || {}, user, control, userMessage, system,
@@ -2935,7 +3062,7 @@ async function ai(request, user, body) {
         creditReferenceValueUsd: actualPricing.creditReferenceValueUsd,
         multiplier: actualPricing.customerMultiplier
       });
-      const settled = await settleCreditReservation(user.uid, reservation.reservationId, calculation.customerCredits, result.providerId);
+      const settled = await settleCreditReservation(user.uid, reservation.reservationId, applyModeMultiplier(calculation.customerCredits, modePricing.multiplier), result.providerId);
       creditsCharged = Number(settled.amount || 0);
       usageSummary = {
         inputTokens: usage.inputTokens,
@@ -3161,8 +3288,9 @@ async function stream(request, user, body) {
   }
   const memory = shouldIncludeMemoryContext(userMessage) ? await memoryContext(user.uid) : "";
   const system = [BQ_APP_KNOWLEDGE, body.system ? String(body.system) : "", memory ? "Relevant user memory (use only when helpful and do not invent details):\n" + memory : ""].filter(Boolean).join("\n");
+  const modePricing = await chatModePricing(capabilityName, body);
   const reservationAmount = tokenBilling
-    ? estimateTokenReservation({ message: userMessage, system, pricing: tokenPricing })
+    ? applyModeMultiplier(estimateTokenReservation({ message: userMessage, system, pricing: tokenPricing }), modePricing.multiplier)
     : (control.creditCost || 0);
   const reservation = await chargeCredits(user.uid, reservationAmount, capabilityName, user, {
     allowFractional: tokenBilling,
@@ -3277,7 +3405,7 @@ async function stream(request, user, body) {
               creditReferenceValueUsd: actualPricing.creditReferenceValueUsd,
               multiplier: actualPricing.customerMultiplier
             });
-            const settled = await settleCreditReservation(user.uid, reservation.reservationId, calculation.customerCredits, provider.providerId);
+            const settled = await settleCreditReservation(user.uid, reservation.reservationId, applyModeMultiplier(calculation.customerCredits, modePricing.multiplier), provider.providerId);
             creditsCharged = Number(settled.amount || 0);
             tokenUsage = {
               inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
@@ -3918,7 +4046,13 @@ export default {
           purchaseToken: String(body.purchaseToken || ""),
           obfuscatedAccountId: String(body.obfuscatedAccountId || ""),
           requestedBasePlanId: String(body.basePlanId || ""),
-          requestedOfferId: String(body.offerId || "")
+          requestedOfferId: String(body.offerId || ""),
+          // Business add-ons need an active Business workspace. An ineligible
+          // purchase is left unacknowledged so Google refunds it automatically.
+          assertBusinessAddonEligible: async () => {
+            const workspace = await businessWorkspace(user.uid, { workspaceId: String(body.workspaceId || "") || undefined });
+            if (workspace?.accessGranted !== true) throw Object.assign(new Error("business_plan_required_for_addon"), { httpStatus: 403 });
+          }
         });
         await reaggregateRootEntitlement(firestore, user.uid);
         return json(verified);
@@ -5495,8 +5629,8 @@ export default {
       }
 
       // Native legacy phase routes: Companion, Learning, TruthGuard, Organization.
-      if (url.pathname === "/companion/memory" && request.method === "GET") { const u=await verifyFirebaseUser(request); const access=await companionCatalog(u,env); if(!access.adminTestMode&&!["companionbasic","companionplus","companionpremium","companionultimate"].includes(access.activePlanId))throw new Error("companion_memory_plan_required"); const x=await firestoreGet("userMemory/"+u.uid); return json({enabled:x?.enabled!==false,items:Array.isArray(x?.items)?x.items.slice(-80):[]}); }
-      if (url.pathname === "/companion/memory" && request.method === "POST") { const u=await verifyFirebaseUser(request),access=await companionCatalog(u,env),b=await readBody(request); if(!access.adminTestMode&&!["companionbasic","companionplus","companionpremium","companionultimate"].includes(access.activePlanId))throw new Error("companion_memory_plan_required"); if(b.enabled!=null){await firestoreSet("userMemory/"+u.uid,{uid:u.uid,enabled:b.enabled===true,updatedAt:new Date()},true);return json({enabled:b.enabled===true});} const textValue=String(b.text||"").trim().slice(0,4000);if(!textValue)throw new Error("memory_text_required");const x=await firestoreGet("userMemory/"+u.uid),items=Array.isArray(x?.items)?x.items:[],item={id:crypto.randomUUID(),text:textValue,source:String(b.source||"companion").slice(0,40),createdAt:new Date().toISOString()};items.push(item);await firestoreSet("userMemory/"+u.uid,{uid:u.uid,enabled:x?.enabled!==false,items:items.slice(-200),updatedAt:new Date()},true);return json(item); }
+      if (url.pathname === "/companion/memory" && request.method === "GET") { const u=await verifyFirebaseUser(request); const x=await firestoreGet("userMemory/"+u.uid); return json({enabled:x?.enabled!==false,items:Array.isArray(x?.items)?x.items.slice(-80):[]}); }
+      if (url.pathname === "/companion/memory" && request.method === "POST") { const u=await verifyFirebaseUser(request),b=await readBody(request); if(b.enabled!=null){await firestoreSet("userMemory/"+u.uid,{uid:u.uid,enabled:b.enabled===true,updatedAt:new Date()},true);return json({enabled:b.enabled===true});} const textValue=String(b.text||"").trim().slice(0,4000);if(!textValue)throw new Error("memory_text_required");const x=await firestoreGet("userMemory/"+u.uid),items=Array.isArray(x?.items)?x.items:[],item={id:crypto.randomUUID(),text:textValue,source:String(b.source||"companion").slice(0,40),createdAt:new Date().toISOString()};items.push(item);await firestoreSet("userMemory/"+u.uid,{uid:u.uid,enabled:x?.enabled!==false,items:items.slice(-200),updatedAt:new Date()},true);return json(item); }
        if (url.pathname === "/realtime/heartbeat" && request.method === "POST") {
          const user = await verifyFirebaseUser(request);
          await enforceRateLimit(user.uid);
@@ -6184,6 +6318,7 @@ export default {
       if (url.pathname === "/business/integrations/supported" && request.method === "GET") { return json({integrations:supportedIntegrations("")}); }
       if (url.pathname === "/business/enterprise" && request.method === "GET") { const u=await verifyFirebaseUser(request),w=await businessWorkspace(u.uid,{workspaceId:url.searchParams.get("workspaceId")}); await requireBusinessFeature(u.uid,w.workspaceId,"enterprise"); return json(await enterpriseConfig(u.uid,w.workspaceId)); }
       if (url.pathname === "/business/enterprise" && request.method === "PATCH") { const u=await verifyFirebaseUser(request),b=await readBody(request),w=await businessWorkspace(u.uid,{workspaceId:b.workspaceId}); await requireBusinessRole(u.uid,w.workspaceId,"admin"); const access=await requireBusinessFeature(u.uid,w.workspaceId,"enterprise"); const config=b.config||b,whiteLabel=config.whiteLabel||{}; if(!["bizenterprise","businessenterprise"].includes(access.plan.id)&&(whiteLabel.enabled===true||String(whiteLabel.customDomain||"").trim()||String(whiteLabel.logoUrl||"").trim()))throw new Error("business_feature_locked:white_label"); return json(await enterpriseUpdate(u.uid,w.workspaceId,config)); }
+      if (url.pathname === "/business/addons" && request.method === "GET") { const u=await verifyFirebaseUser(request); return json(await businessAddonsForWorkspace(u, url.searchParams.get("workspaceId"))); }
       if (url.pathname === "/business/workspace" && request.method === "GET") { const u=await verifyFirebaseUser(request); return json(await businessWorkspace(u.uid,{workspaceId:url.searchParams.get("workspaceId")})); }
             if (url.pathname === "/business/brand-voices" && request.method === "GET") {
         const u = await verifyFirebaseUser(request);
@@ -6659,6 +6794,22 @@ export default {
       if (url.pathname === "/admin/config" && request.method === "GET") { const u=await verifyFirebaseUser(request); if(!isSuperAdmin(u,env))throw new Error("Admin access required"); const x=await firestoreGet("adminAdvancedOptions/config"); return json(x||{}); }
       if (url.pathname === "/admin/controls" && request.method === "GET") { const u=await verifyFirebaseUser(request); if(!isSuperAdmin(u,env))throw new Error("Admin access required"); const x=await firestoreQuery("adminAdvancedOptions",{limit:100}); return json({items:x}); }
       if (url.pathname === "/admin/advanced-options" && request.method === "GET") { const u=await verifyFirebaseUser(request); if(!isSuperAdmin(u,env))throw new Error("Admin access required"); return json({options:await firestoreQuery("adminAdvancedOptions",{limit:200})}); }
+      if (url.pathname === "/admin/pricing-mode-multipliers" && request.method === "GET") {
+        const u = await verifyFirebaseUser(request);
+        if (!isSuperAdmin(u, env)) throw Object.assign(new Error("Admin access required"), { httpStatus: 403 });
+        const config = await readModeMultiplierConfig({ firestoreGet });
+        return json({ config, features: CONSUMER_FEATURE_MODES, defaultMultiplier: DEFAULT_ADVANCED_MODE_MULTIPLIER });
+      }
+      if (url.pathname === "/admin/pricing-mode-multipliers" && (request.method === "PUT" || request.method === "POST")) {
+        const u = await verifyFirebaseUser(request);
+        if (!isSuperAdmin(u, env)) throw Object.assign(new Error("Admin access required"), { httpStatus: 403 });
+        const b = await readBody(request);
+        const previous = await readModeMultiplierConfig({ firestoreGet });
+        const next = sanitizeModeMultiplierConfig(b, previous);
+        await firestoreSet(PRICING_MODE_CONFIG_PATH, { ...next, updatedAt: new Date().toISOString(), updatedBy: u.uid }, true);
+        await firestoreCreate("pricingModeMultiplierHistory/" + crypto.randomUUID(), { ...next, previousVersion: Number(previous?.version || 0), updatedBy: u.uid, createdAt: new Date() }).catch(() => {});
+        return json({ ok: true, config: next });
+      }
       if (url.pathname === "/admin/ai-billing/analytics" && request.method === "GET") {
         const u = await verifyFirebaseUser(request);
         if (!isSuperAdmin(u, env)) throw Object.assign(new Error("Admin access required"), { httpStatus: 403 });
@@ -6801,7 +6952,7 @@ export default {
       if (url.pathname === "/admin/test-mode" && request.method === "GET") { const u=await verifyFirebaseUser(request); if(!isRootSuperAdmin(u,env)) throw Object.assign(new Error("Super-admin access required"), { httpStatus: 403 }); const x=await firestoreGet("adminAdvancedOptions/admin_testing_mode"); return json({enabled:x?.enabled===true,serverControlled:true,scope:"super_admin_only"}); }
       if (url.pathname === "/admin/test-mode" && request.method === "POST") { const u=await verifyFirebaseUser(request); if(!isRootSuperAdmin(u,env)) throw Object.assign(new Error("Super-admin access required"), { httpStatus: 403 }); const b=await readBody(request); await firestoreSet("adminAdvancedOptions/admin_testing_mode",{id:"admin_testing_mode",enabled:b.enabled===true,version:Number((await firestoreGet("adminAdvancedOptions/admin_testing_mode"))?.version||1)+1,updatedBy:u.uid,updatedAt:new Date()},true); return json({ok:true,enabled:b.enabled===true,scope:"super_admin_only"}); }
       if (url.pathname === "/admin/plan-catalog" && request.method === "GET") { const u=await verifyFirebaseUser(request); if(!isSuperAdmin(u,env)) throw new Error("Admin access required"); const x=await firestoreGet("planCatalog/config"); const stored=x?.catalog; const hasPlans=Object.values(stored?.sections||{}).some(rows=>Array.isArray(rows)&&rows.length>0); return json({version:Number(x?.version||COMMERCIAL_CATALOG.version||1),catalog:mergeCommercialCatalog(stored),source:hasPlans?"firestore+fallback":"code_fallback"}); }
-      if (url.pathname === "/admin/plan-catalog" && request.method === "POST") { const u=await verifyFirebaseUser(request); if(!isSuperAdmin(u,env)) throw new Error("Admin access required"); const b=await readBody(request),catalog=b.catalog;if(!catalog||typeof catalog!=="object"||Array.isArray(catalog))return json({error:"catalog_object_required"},400);const ids=[],products=[];const validPlayId=value=>typeof value==="string"&&/^[a-z0-9-]+$/.test(value);const walk=v=>{if(!v||typeof v!=="object")return;if(Array.isArray(v)){v.forEach(walk);return}if(typeof v.id==="string"){if(!validPlayId(v.id))throw new Error("invalid_commercial_id");if(ids.includes(v.id))throw new Error("duplicate_commercial_id");ids.push(v.id)}if(typeof v.productId==="string"&&v.productId){if(!validPlayId(v.productId))throw new Error("invalid_product_id");products.push(v.productId)}if(typeof v.basePlanId==="string"&&v.basePlanId&&!validPlayId(v.basePlanId))throw new Error("invalid_base_plan_id");if(typeof v.offerId==="string"&&v.offerId&&!validPlayId(v.offerId))throw new Error("invalid_offer_id");if(Array.isArray(v.basePlans)&&v.basePlans.some(id=>!validPlayId(id)))throw new Error("invalid_base_plan_id");Object.values(v).forEach(walk)};walk(catalog);const old=await firestoreGet("planCatalog/config"),version=Math.max(Number(old?.version||1),Number(b.version||0))+1;await firestoreSet("planCatalog/config",{version,catalog:{...catalog,version},commercialIdCount:ids.length,productIdCount:products.length,updatedBy:u.uid,updatedAt:new Date()},false);await firestoreCreate("adminConfigAudit/"+crypto.randomUUID(),{type:"plan_catalog_update",version,actorUid:u.uid,commercialIdCount:ids.length,productIdCount:products.length,createdAt:new Date()});return json({ok:true,version,catalog}); }
+      if (url.pathname === "/admin/plan-catalog" && request.method === "POST") { const u=await verifyFirebaseUser(request); if(!isSuperAdmin(u,env)) throw new Error("Admin access required"); const b=await readBody(request),catalog=b.catalog;if(!catalog||typeof catalog!=="object"||Array.isArray(catalog))return json({error:"catalog_object_required"},400);const ids=[],products=[];const validPlayId=value=>isValidPlayProductId(value);const walk=v=>{if(!v||typeof v!=="object")return;if(Array.isArray(v)){v.forEach(walk);return}if(typeof v.id==="string"){if(!validPlayId(v.id))throw new Error("invalid_commercial_id");if(ids.includes(v.id))throw new Error("duplicate_commercial_id");ids.push(v.id)}if(typeof v.productId==="string"&&v.productId){if(!validPlayId(v.productId))throw new Error("invalid_product_id");products.push(v.productId)}if(typeof v.basePlanId==="string"&&v.basePlanId&&!validPlayId(v.basePlanId))throw new Error("invalid_base_plan_id");if(typeof v.offerId==="string"&&v.offerId&&!validPlayId(v.offerId))throw new Error("invalid_offer_id");if(Array.isArray(v.basePlans)&&v.basePlans.some(id=>!validPlayId(id)))throw new Error("invalid_base_plan_id");Object.values(v).forEach(walk)};walk(catalog);const old=await firestoreGet("planCatalog/config"),version=Math.max(Number(old?.version||1),Number(b.version||0))+1;await firestoreSet("planCatalog/config",{version,catalog:{...catalog,version},commercialIdCount:ids.length,productIdCount:products.length,updatedBy:u.uid,updatedAt:new Date()},false);await firestoreCreate("adminConfigAudit/"+crypto.randomUUID(),{type:"plan_catalog_update",version,actorUid:u.uid,commercialIdCount:ids.length,productIdCount:products.length,createdAt:new Date()});return json({ok:true,version,catalog}); }
       if (url.pathname === "/admin/plan/status" && request.method === "POST") { const u=await verifyFirebaseUser(request); if(!isSuperAdmin(u,env)) throw new Error("Admin access required"); const b=await readBody(request),pid=String(b.planId||"");if(!/^[a-z0-9-]+$/.test(pid))return json({error:"invalid_plan_id"},400);const ref="planCatalog/config",x=await firestoreGet(ref),catalog=x?.catalog||{sections:{}},sections=catalog.sections||{};let found=false;for(const arr of Object.values(sections))if(Array.isArray(arr))for(const p of arr)if(String(p?.id||"")===pid){p.active=b.active===true;found=true}if(!found)return json({error:"plan_not_found"},404);const version=Number(x?.version||1)+1;await firestoreSet(ref,{version,catalog:{...catalog,version},updatedBy:u.uid,updatedAt:new Date()},false);return json({ok:true,planId:pid,active:b.active===true,version});}
       if (url.pathname === "/admin/plan/popular" && request.method === "POST") { const u=await verifyFirebaseUser(request); if(!isSuperAdmin(u,env)) throw new Error("Admin access required"); const b=await readBody(request),pid=String(b.planId||""),x=await firestoreGet("planCatalog/config"),catalog=x?.catalog||{sections:{}},sections=catalog.sections||{};let found=false;for(const arr of Object.values(sections))if(Array.isArray(arr))for(const p of arr)if(p&&typeof p==="object"){if(String(p.id||"")===pid){p.popular=true;found=true}else p.popular=false}if(!found)return json({error:"plan_not_found"},404);const version=Number(x?.version||1)+1;await firestoreSet("planCatalog/config",{version,catalog:{...catalog,version},updatedBy:u.uid,updatedAt:new Date()},false);return json({ok:true,planId:pid,version});}
       if (url.pathname === "/device-command" && request.method === "POST") {
@@ -6832,7 +6983,16 @@ export default {
         }
         return json({ ok: true, clearedCount: docs.length });
       }
-      if (url.pathname === "/companion/history" && request.method === "GET") { const u=await verifyFirebaseUser(request); const catalog=await companionCatalog(u,env); if(!catalog.adminTestMode && !["companionbasic","companionplus","companionpremium","companionultimate"].includes(String(catalog.activePlanId||"").toLowerCase())) throw Object.assign(new Error("companion_history_plan_required"),{httpStatus:403,safeError:"companion_history_plan_required"}); return json(await companionHistory(u.uid)); }
+      if (url.pathname === "/companion/history" && request.method === "GET") { const u=await verifyFirebaseUser(request); return json(await companionHistory(u.uid)); }
+      if (url.pathname === "/consumer/billing-status" && request.method === "GET") {
+        const u = await verifyFirebaseUser(request);
+        const [allowances, config] = await Promise.all([readAllowanceStatus({ firestoreGet }, u.uid), readModeMultiplierConfig({ firestoreGet })]);
+        const multipliers = {};
+        for (const [feature, modes] of Object.entries(CONSUMER_FEATURE_MODES)) {
+          multipliers[feature] = Object.fromEntries(modes.map(mode => [mode, resolveModeMultiplier(config, feature, mode).multiplier]));
+        }
+        return json({ ok: true, allowances, multipliers, companionCaps: COMPANION_TURN_CAPS });
+      }
       if (url.pathname === "/companion/chat" && request.method === "POST") { const u=await verifyFirebaseUser(request); await requireConsent(u.uid); await capability(u.uid,"companion"); const b=await readBody(request); return json(await companionChat(env,u,b,chargeCredits,commitCredits,reverseCredits)); }
       if (url.pathname === "/companion/checkins" && request.method === "GET") { const u=await verifyFirebaseUser(request); await capability(u.uid,"companion"); await capability(u.uid,"companion_checkin"); return json(await companionCheckins(u.uid)); }
       if (url.pathname === "/companion/checkin" && request.method === "POST") { const u=await verifyFirebaseUser(request); await requireConsent(u.uid); await capability(u.uid,"companion"); await capability(u.uid,"companion_checkin"); const b=await readBody(request); return json(await companionCheckin(env,u,b,chargeCredits,commitCredits,reverseCredits)); }
@@ -7178,7 +7338,7 @@ export default {
         const capabilityName = deepResearch ? "deep_research" : "web_search";
         const control = await capability(user.uid, capabilityName);
         const searchRule = await activeGenerationRule(deepResearch ? "web.research" : "web.search");
-        // Tavily usage is priced by unique returned websites: 0.2 credits each.
+        // Tavily usage is priced by unique returned websites (default 0.6 credits each, admin-adjustable).
         // Deep research keeps its existing fixed rule and is not altered here.
         let reservation = { reservationId: null, amount: 0 };
         try {

@@ -179,7 +179,7 @@ function customerCreditsPerToken(rule, tokenField, legacyField) {
 }
 
 export function pricingFeatureAliases(feature) {
-  const aliases = new Set([String(feature || "")]);
+  const aliases = new Set([...consumerFeatureAliases(feature)]);
   // Main Chat historically appears as either "chat" or "text-chat".
   if (aliases.has("chat")) aliases.add("text-chat");
   if (aliases.has("text-chat")) aliases.add("chat");
@@ -194,6 +194,8 @@ export function pricingFeatureAliases(feature) {
   }
   return aliases;
 }
+
+import { consumerFeatureAliases, canonicalConsumerFeature, pricingRuleScore, CONSUMER_FEATURE_MODES } from "./consumer-pricing-native.js";
 
 export async function resolveTokenPricing(providerId, modelId, feature, control = {}) {
   let model = null;
@@ -217,24 +219,42 @@ export async function resolveTokenPricing(providerId, modelId, feature, control 
   let tokenRules = await firestoreQuery("tokenPricingRules", { limit: 200 }).catch(() => []);
   // Seed the final BQ customer credit defaults once. Administrator edits remain authoritative.
   const featureAliases = pricingFeatureAliases(feature);
-  let tokenRule = (Array.isArray(tokenRules) ? tokenRules : []).filter(rule => {
+  const pricingMode = String(control.pricingMode || "standard").trim().toLowerCase() || "standard";
+  const providerMatches = rule => {
+    const ruleProvider = String(rule.provider || "").toLowerCase();
+    const requested = String(providerId || "").toLowerCase();
+    const gemini = ["gemini", "google", "google-gemini"], gateway = ["lovable-gateway", "lovable", "gateway"];
+    if (gemini.includes(requested) && gemini.includes(ruleProvider)) return true;
+    if (gateway.includes(requested) && gateway.includes(ruleProvider)) return true;
+    return ruleProvider === requested;
+  };
+  const eligibleRules = (Array.isArray(tokenRules) ? tokenRules : []).filter(rule => {
     if (String(rule.status || "inactive") !== "active") return false;
     if (!matchesCustomerClass(rule, control.customerClass || "paid")) return false;
-    if (!((["gemini", "google", "google-gemini"].includes(String(providerId || "").toLowerCase()) && ["gemini", "google", "google-gemini"].includes(String(rule.provider || "").toLowerCase())) || (["lovable-gateway", "lovable", "gateway"].includes(String(providerId || "").toLowerCase()) && ["lovable-gateway", "lovable", "gateway"].includes(String(rule.provider || "").toLowerCase())) || (String(rule.provider || "").toLowerCase() === String(providerId || "").toLowerCase()))) return false;
-    if (String(rule.model || "*") !== "*" && String(rule.model) !== String(modelId || "")) return false;
-    if (Array.isArray(rule.features) && rule.features.length && !rule.features.some(name => featureAliases.has(String(name)))) return false;
+    if (!providerMatches(rule)) return false;
     if (Array.isArray(rule.plans) && rule.plans.length && (!control.planId || !rule.plans.includes(String(control.planId)))) return false;
     if (rule.effectiveFrom && new Date(rule.effectiveFrom).getTime() > Date.now()) return false;
     return true;
-  }).sort((a, b) => {
-    const specificity = (String(a.model || "*") === "*" ? 1 : 0) - (String(b.model || "*") === "*" ? 1 : 0);
-    if (specificity !== 0) return specificity;
-    const classSpecificity = (String(a.customerClass || "all") === "all" ? 1 : 0) - (String(b.customerClass || "all") === "all" ? 1 : 0);
-    if (classSpecificity !== 0) return classSpecificity;
-    const effective = new Date(b.effectiveFrom || 0).getTime() - new Date(a.effectiveFrom || 0).getTime();
-    if (Number.isFinite(effective) && effective !== 0) return effective;
-    return Number(b.version || 0) - Number(a.version || 0);
-  })[0] || null;
+  });
+  const rankRules = forFeature => eligibleRules
+    .map(rule => ({ rule, score: pricingRuleScore(rule, { modelId, feature: forFeature, mode: pricingMode }) }))
+    .filter(entry => entry.score !== null)
+    .sort((a, b) => {
+      if (a.score !== b.score) return a.score - b.score;
+      const classSpecificity = (String(a.rule.customerClass || "all") === "all" ? 1 : 0) - (String(b.rule.customerClass || "all") === "all" ? 1 : 0);
+      if (classSpecificity !== 0) return classSpecificity;
+      const effective = new Date(b.rule.effectiveFrom || 0).getTime() - new Date(a.rule.effectiveFrom || 0).getTime();
+      if (Number.isFinite(effective) && effective !== 0) return effective;
+      return Number(b.rule.version || 0) - Number(a.rule.version || 0);
+    });
+  let tokenRule = rankRules(feature)[0]?.rule || null;
+  // Consumer features without their own rule use the model's canonical
+  // BQ-7-Star / BQ-Codron chat rate, so existing administrator chat prices
+  // apply instead of being bypassed or overwritten.
+  const consumerKey = canonicalConsumerFeature(feature);
+  if (!tokenRule && CONSUMER_FEATURE_MODES[consumerKey] && consumerKey !== "chat") {
+    tokenRule = rankRules("chat").find(entry => entry.score <= 1 || entry.score >= 4)?.rule || null;
+  }
 
   // Keep fallback customer-credit defaults aligned with the website's canonical
   // tokenPricingRules for every built-in OpenAI model. Explicit admin rules win.
@@ -254,7 +274,7 @@ export async function resolveTokenPricing(providerId, modelId, feature, control 
     const hasAnyModelRule = (Array.isArray(tokenRules) ? tokenRules : []).some(rule =>
       String(rule.provider || "").toLowerCase() === "openai" && String(rule.model || "") === String(modelId || "")
     );
-    if (!tokenRule && !hasAnyModelRule) {
+    if (!tokenRule && (!hasAnyModelRule || (CONSUMER_FEATURE_MODES[consumerKey] && consumerKey !== "chat"))) {
       tokenRule = { provider: "openai", model: String(modelId), customerClass: "all", status: "active", ...standardDefaults };
     } else if (tokenRule) {
       tokenRule = { ...tokenRule };
@@ -267,7 +287,7 @@ export async function resolveTokenPricing(providerId, modelId, feature, control 
 
   // Provider/model context limits are provider-owned; BQ applies no token ceiling.
   const featureKey = String(feature || "").toLowerCase();
-  const isTokenMeteredFeature = ["chat", "text-chat", "vision", "chat_attachment", "personal_intelligence", "team_chat", "live_camera", "live_voice", "web_search", "image_generation", "image_edit"].includes(featureKey);
+  const isTokenMeteredFeature = ["chat", "text-chat", "vision", "chat_attachment", "personal_intelligence", "team_chat", "live_camera", "live_voice", "web_search", "image_generation", "image_edit"].includes(featureKey) || Boolean(CONSUMER_FEATURE_MODES[consumerKey]);
   // Website tokenPricingRules are the canonical customer-credit prices for
   // both website and Android. All three customer rates must be explicit.
   const customerInputCreditsPerToken = customerCreditsPerToken(tokenRule, "inputCreditsPerToken", "inputCreditsPer1k");
@@ -304,7 +324,10 @@ export async function resolveTokenPricing(providerId, modelId, feature, control 
     configured,
     sharedCreditMetering,
     billingMode: isTokenMeteredFeature && hasCustomerCreditRule ? "token" : String(model.billingMode || control.billingMode || "fixed_credit"),
-    modelRegistryId: model.id || null
+    modelRegistryId: model.id || null,
+    ruleId: tokenRule?.id || tokenRule?.__name?.split("/").pop() || (tokenRule ? "builtin:" + String(modelId || "") : null),
+    ruleVersion: tokenRule ? Number(tokenRule.version || 0) : null,
+    pricingMode
   };
 }
 
@@ -320,7 +343,7 @@ export function estimateTokenReservation({ message, system, pricing }) {
   return Math.max(0, estimated.customerCredits * 1.35);
 }
 
-export async function recordTokenUsage({ uid, feature, providerId, modelId, usage, pricing, calculation, requestId, chargedCredits, planCovered = false, modality = "text", unitCount = 0 }) {
+export async function recordTokenUsage({ uid, feature, providerId, modelId, usage, pricing, calculation, requestId, chargedCredits, planCovered = false, modality = "text", unitCount = 0, extra = null }) {
   const requestKey = String(requestId || "").trim();
   let recordId = crypto.randomUUID();
   if (requestKey) {
@@ -380,6 +403,7 @@ export async function recordTokenUsage({ uid, feature, providerId, modelId, usag
     customerMultiplier: 1,
     planCovered: planCovered === true,
     costStatus: "measured_usage_and_configured_bq_credit_rates",
+    ...(extra && typeof extra === "object" ? JSON.parse(JSON.stringify(extra)) : {}),
     createdAt
   };
   const path = "providerUsage/" + recordId;

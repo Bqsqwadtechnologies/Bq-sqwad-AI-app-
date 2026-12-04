@@ -128,6 +128,57 @@ function subscriptionPeriodFromBasePlan(basePlanId) {
   return "monthly";
 }
 
+// Business add-ons are workspace extras, never a replacement for the buyer's
+// main plan. Play add-on purchases land in the same businessAddons/{uid} store
+// the website's Paystack add-on checkout uses, so both surfaces agree.
+const BUSINESS_ADDON_PLAY_MODULES = new Set(["business-addon", "business-addons"]);
+export const PLAY_TO_WEB_ADDON_ID = Object.freeze({
+  bizaoadvmultimodal: "adv_multimodal",
+  bizaoadvunifiedmemory: "adv_unified_memory",
+  bizaoadvabtesting: "adv_ab_testing",
+  bizaoadvhumanhandoff: "adv_human_handoff",
+  bizaoadvproactive: "adv_proactive",
+  bizaoadvindustrymodule: "adv_industry_module",
+  bizaoadvcompliancemode: "adv_compliance_mode",
+  bizaoadvcustomvoice: "adv_custom_voice",
+  bizaoadvauditexplain: "adv_audit_explain"
+});
+export function isBusinessAddonMapping(mapping) {
+  const planId = String(mapping?.planId || "");
+  const catalogPlan = Object.values(COMMERCIAL_CATALOG.sections || {}).flat().find(plan => String(plan?.id || "") === planId);
+  const module = String(mapping?.module || catalogPlan?.module || "").toLowerCase();
+  return BUSINESS_ADDON_PLAY_MODULES.has(module);
+}
+function addonQuantityFromBasePlan(basePlanId) {
+  const match = /qty-?(\d+)/i.exec(String(basePlanId || ""));
+  return match ? Math.max(1, Math.min(25, Number(match[1]))) : 1;
+}
+export function businessAddonPlayWrite(uid, existingDoc, mapping, { expiryTime, basePlanId, reference, now = Date.now() } = {}) {
+  let items = [];
+  try { items = JSON.parse(String(existingDoc?.json || "[]")); } catch { items = []; }
+  if (!Array.isArray(items)) items = [];
+  const planId = String(mapping.planId || "");
+  const id = PLAY_TO_WEB_ADDON_ID[planId] || planId;
+  const quantity = addonQuantityFromBasePlan(basePlanId);
+  const expires = expiryTime && Number.isFinite(Date.parse(String(expiryTime)))
+    ? new Date(expiryTime).toISOString()
+    : new Date(now + 365 * 86_400_000).toISOString();
+  const existing = items.find(item => item && item.id === id);
+  const next = {
+    id,
+    quantity,
+    price: Number(mapping.amount || mapping.price || 0),
+    cycle: mapping.productType === "subs" ? "monthly" : "one_time",
+    startedAt: existing?.startedAt || new Date(now).toISOString(),
+    expiresAt: expires,
+    source: "google_play",
+    playPlanId: planId,
+    ...(reference ? { lastReference: String(reference) } : {})
+  };
+  const merged = [...items.filter(item => item && item.id !== id), next];
+  return { path: "businessAddons/" + uid, data: { json: JSON.stringify(merged), updatedAt: new Date(now).toISOString() } };
+}
+
 export function canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState) {
   if (mapping.productType !== "subs" || mapping.organizationWalletTopup === true) return null;
   const expiresAt = lineItem?.expiryTime ? new Date(lineItem.expiryTime) : null;
@@ -253,7 +304,7 @@ export async function verifyPlayPurchase(env, firestore, input) {
   const eventPath = "playPurchaseEvents/" + cycleId;
   const existingEvent = await firestore.get(eventPath);
   if (existingEvent) {
-    const canonical = canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState);
+    const canonical = isBusinessAddonMapping(mapping) ? null : canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState);
     if (canonical) await firestore.commit([canonical]);
     await finalizePurchaseSideEffects(env, firestore, cycleId, existingEvent);
     return { ok: true, alreadyProcessed: true, state: existingEvent.state || "verified" };
@@ -274,7 +325,7 @@ export async function verifyPlayPurchase(env, firestore, input) {
         { path: "playPurchases/" + purchaseId, data: migrated },
         { path: eventPath, data: { uid, purchaseId, productId, productType: "subs", cycleId, cycleReference, state: existing.state || "verified", verified: true, acknowledged: true, legacyMigrated: true }, create: true }
       ];
-      const canonical = canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState);
+      const canonical = isBusinessAddonMapping(mapping) ? null : canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState);
       if (canonical) migrationWrites.push(canonical);
       await firestore.commit(migrationWrites);
       return { ok: true, alreadyProcessed: true, state: existing.state || "verified", migrated: true };
@@ -287,7 +338,7 @@ export async function verifyPlayPurchase(env, firestore, input) {
       { path: "playPurchases/" + purchaseId, data: migrated },
       { path: eventPath, data: { uid, purchaseId, productId, productType: "subs", cycleId, cycleReference, state: existing.state || "verified", verified: true, acknowledged: true, legacyMigrated: true }, create: true }
     ];
-    const canonical = canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState);
+    const canonical = isBusinessAddonMapping(mapping) ? null : canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState);
     if (canonical) migrationWrites.push(canonical);
     await firestore.commit(migrationWrites);
     return { ok: true, alreadyProcessed: true, state: existing.state || "verified", migrated: true };
@@ -330,11 +381,18 @@ export async function verifyPlayPurchase(env, firestore, input) {
     endDate: mapping.productType === "subs" && lineItem.expiryTime ? new Date(lineItem.expiryTime) : null,
     updatedAt: new Date()
   };
-  const writes = [
-    { path: "playPurchases/" + purchaseId, data: purchaseData },
-    { path: "entitlements/" + uid, data: entitlementData }
-  ];
-  if (mapping.productType === "subs" && creditGrant <= 0) {
+  const businessAddon = isBusinessAddonMapping(mapping);
+  if (businessAddon && typeof input.assertBusinessAddonEligible === "function") await input.assertBusinessAddonEligible(uid, mapping);
+  const writes = businessAddon
+    ? [
+        { path: "playPurchases/" + purchaseId, data: { ...purchaseData, module: "business-addons", businessAddon: true } },
+        businessAddonPlayWrite(uid, await firestore.get("businessAddons/" + uid), mapping, { expiryTime: lineItem.expiryTime || null, basePlanId: verifiedBasePlanId, reference: cycleId })
+      ]
+    : [
+        { path: "playPurchases/" + purchaseId, data: purchaseData },
+        { path: "entitlements/" + uid, data: entitlementData }
+      ];
+  if (!businessAddon && mapping.productType === "subs" && creditGrant <= 0) {
     writes.push({
       path: "users/" + uid,
       data: {
@@ -438,7 +496,7 @@ export async function verifyPlayPurchase(env, firestore, input) {
     receiptPath, paymentPath, receipt, payment, createdAt: new Date()
   };
   writes.push({ path: eventPath, data: event, create: true });
-  const canonicalEntitlementWrite = canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState);
+  const canonicalEntitlementWrite = businessAddon ? null : canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState);
   if (canonicalEntitlementWrite) writes.push(canonicalEntitlementWrite);
   await firestore.commit(writes);
   await finalizePurchaseSideEffects(env, firestore, cycleId, event);

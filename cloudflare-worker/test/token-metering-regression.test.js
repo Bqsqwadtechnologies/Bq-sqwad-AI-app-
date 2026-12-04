@@ -79,7 +79,7 @@ test("plain chat settles with provider-reported token formula, not a hard-coded 
   const end = source.indexOf("\nasync function vision(", start + 10);
   const ai = source.slice(start, end);
   assert.match(ai, /const calculation = calculateTokenCost\(/);
-  assert.match(ai, /settleCreditReservation\(user\.uid, reservation\.reservationId, calculation\.customerCredits/);
+  assert.match(ai, /settleCreditReservation\(user\.uid, reservation\.reservationId, applyModeMultiplier\(calculation\.customerCredits, modePricing\.multiplier\)/);
   assert.doesNotMatch(ai, /settleCreditReservation\(user\.uid, reservation\.reservationId,\s*1\s*,/);
 });
 

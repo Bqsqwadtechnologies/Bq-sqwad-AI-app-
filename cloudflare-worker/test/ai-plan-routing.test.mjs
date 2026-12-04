@@ -30,10 +30,12 @@ test("TruthGuard website subscriptions unlock the app from verified server recor
   assert.match(catalog, /initialSection\.equals\("truthguard", ignoreCase = true\) -> "credits"/);
 });
 
-test("TruthGuard Deep Evidence Sweep stays server-gated for historical Pro or Team plans and uses Tavily plus GPT-6 Luna", async () => {
+test("TruthGuard Deep Evidence Sweep is open to every user, billed at the deep-mode multiplier, and uses Tavily plus GPT-6 Luna", async () => {
   const legacy = await read("../src/legacy-native.js");
   const ui = await read("../../app/src/main/java/com/bqsqwad/ai/ui/TruthGuardWorkspace.kt");
-  assert.match(legacy, /deep=Boolean\(b\.deepResearch&&\(g\.adminTestMode\|\|\["tgpro","tgteam"\]\.includes\(plan\)\)\)/);
+  assert.match(legacy, /const deep=b\.deepResearch===true;/);
+  assert.doesNotMatch(legacy, /\["tgpro","tgteam"\]\.includes\(plan\)/);
+  assert.match(legacy, /feature:"truth_guard",body:\{\.\.\.b,deepResearch:deep\}/);
   assert.match(legacy, /callTavily\(env,claim,sourceLimit,deep\)/);
   assert.match(legacy, /primaryModelId:"gpt-6-luna",fallbackProviderIds:\[\]/);
   assert.match(ui, /Deep Evidence Sweep/);
@@ -123,12 +125,14 @@ test("legacy Firebase text routes also pin GPT-6 Luna and disable Gemini fallbac
   assert.match(gateway, /fallbackProviderIds: GPT6_TEXT_CAPABILITIES\.has\(capability\) \? \[\]/);
 });
 
-test("Life Mathis, Learning Studio and Frontier use their own verified plan records", async () => {
+test("Life Mathis, Learning Studio, Frontier and Companion honour only verified historical paid plan records", async () => {
   const worker = await read("../src/index.js");
-  assert.match(worker, /firestoreQuery\("plans",\s*\{\s*parent:\s*"entitlements\/"\s*\+\s*user\.uid,\s*limit:\s*100\s*\}\)/);
-  assert.match(worker, /life_matters: \{ module: "life-mathis", ids: new Set\(\["lifemathisfree", "lmstandard", "lmultimate"\]\) \}/);
-  assert.match(worker, /frontier_lab: \{ module: "frontier", ids: new Set\(\["frontierexplorer", "frontierpro", "frontierenterprise"\]\) \}/);
-  assert.match(worker, /learning_studio: \{ module: "learning", ids: new Set\(\["explorer", "learnscholar", "learnfamily", "learnschool"\]\) \}/);
+  assert.match(worker, /firestoreQuery\("plans", \{ parent: "entitlements\/" \+ uid, limit: 100 \}\)/);
+  assert.match(worker, /life_matters: new Set\(\["lmstandard", "lmultimate"\]\)/);
+  assert.match(worker, /frontier_lab: new Set\(\["frontierexplorer", "frontierpro", "frontierenterprise"\]\)/);
+  assert.match(worker, /learning_studio: new Set\(\["learnscholar", "learnfamily", "learnschool"\]\)/);
+  assert.match(worker, /truth_guard: new Set\(\["tgplus", "tgpro", "tgteam"\]\)/);
+  assert.match(worker, /companion: new Set\(\["companionbasic", "companionplus", "companionpremium", "companionultimate"\]\)/);
 });
 
 test("Business plans use module-scoped entitlements and canonical catalog fallback", async () => {

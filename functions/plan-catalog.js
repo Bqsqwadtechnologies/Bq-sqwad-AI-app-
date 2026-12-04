@@ -139,8 +139,28 @@ PLAN_CATALOG.notes = {
   yearlyBusinessEnterprise:"Business Enterprise yearly is Contact Sales until the higher applicable Play price limit is available."
 };
 
+// Exact Google Play product IDs are preserved. Underscores are valid Play IDs
+// (for example addon_credits_25) and are never stripped. Historical IDs are
+// resolved only through this explicit alias map.
+export const LEGACY_PLAY_PRODUCT_ALIASES = Object.freeze({
+  creditaddon25: "addon_credits_25",
+  creditaddon50: "addon_credits_50",
+  creditaddon100: "addon_credits_100",
+  creditaddon200: "addon_credits_200",
+  creditaddon500: "addon_credits_500"
+});
 export function canonicalPlayProductId(id) {
-  return String(id || "").trim().replaceAll("_", "");
+  const exact = String(id || "").trim();
+  return exact;
+}
+export function playProductAliases(id) {
+  const exact = canonicalPlayProductId(id);
+  const out = new Set([exact]);
+  for (const [legacy, current] of Object.entries(LEGACY_PLAY_PRODUCT_ALIASES)) {
+    if (exact === legacy) out.add(current);
+    if (exact === current) out.add(legacy);
+  }
+  return [...out].filter(Boolean);
 }
 
 export function validateCommercialCatalog(catalog = COMMERCIAL_CATALOG) {

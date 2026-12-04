@@ -1,5 +1,21 @@
 /** Play RTDN + root entitlement aggregation (server-only). */
-import { verifyPlayPurchase } from "./google-play.js";
+import { verifyPlayPurchase, PLAY_TO_WEB_ADDON_ID } from "./google-play.js";
+
+export async function expireBusinessAddon(firestore, uid, playPlanId, now = Date.now()) {
+  const doc = await firestore.get("businessAddons/" + uid).catch(() => null);
+  let items = [];
+  try { items = JSON.parse(String(doc?.json || "[]")); } catch { items = []; }
+  if (!Array.isArray(items)) return { changed: false };
+  const webId = PLAY_TO_WEB_ADDON_ID[playPlanId] || playPlanId;
+  let changed = false;
+  const next = items.map(item => {
+    if (!item || (item.id !== webId && item.playPlanId !== playPlanId)) return item;
+    changed = true;
+    return { ...item, expiresAt: new Date(now).toISOString(), revokedAt: new Date(now).toISOString() };
+  });
+  if (changed) await firestore.set("businessAddons/" + uid, { json: JSON.stringify(next), updatedAt: new Date(now).toISOString() }, true);
+  return { changed };
+}
 
 export async function reaggregateRootEntitlement(firestore, uid) {
   const plans = await firestore.query("entitlements/" + uid + "/plans", { limit: 50 }).catch(() => []);
@@ -61,6 +77,13 @@ export async function handlePlayRtdn(env, firestore, body = {}) {
   const uid = String(purchase.uid || "");
   const planId = String(purchase.planId || purchase.productId || "");
   if (!uid || !planId) return { ok: true, matched: false, notificationType };
+
+  if (purchase.businessAddon === true && revokeTypes.has(notificationType)) {
+    // Add-ons live in businessAddons/{uid}; never touch the buyer's main plan.
+    // A cancellation (3) keeps the add-on until its paid period ends.
+    if (notificationType !== 3) await expireBusinessAddon(firestore, uid, planId);
+    return { ok: true, matched: true, action: notificationType === 3 ? "addon_cancel_at_period_end" : "addon_revoked", notificationType, uid, planId };
+  }
 
   if (revokeTypes.has(notificationType)) {
     await firestore.set("entitlements/" + uid + "/plans/" + planId, {

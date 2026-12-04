@@ -47,13 +47,13 @@ test("dedicated workspace system prompts keep the model inside its job", () => {
 });
 
 
-test("out-of-scope redirects are checked before direct workspace credit charging", async () => {
+test("out-of-scope redirects are checked before shared-credit metering", async () => {
   const source = await readFile(new URL("../src/legacy-native.js", import.meta.url), "utf8");
   for (const [name, guard, charge] of [
-    ["learningSession", 'workspaceScopeRedirect("learning",goal)', 'charge(user.uid'],
-    ["truthguardCheck", 'workspaceScopeRedirect("truthguard",claim)', 'charge(user.uid'],
-    ["companionChat", 'workspaceScopeRedirect("companion", m)', 'charge(user.uid'],
-    ["companionCheckin", 'workspaceScopeRedirect("companion", p)', 'charge(user.uid']
+    ["learningSession", 'workspaceScopeRedirect("learning",goal)', '__bqRunMeteredConsumerAi('],
+    ["truthguardCheck", 'workspaceScopeRedirect("truthguard",claim)', '__bqRunMeteredConsumerAi('],
+    ["companionChat", 'workspaceScopeRedirect("companion", m)', '__bqRunMeteredConsumerAi('],
+    ["companionCheckin", 'workspaceScopeRedirect("companion", p)', '__bqRunMeteredConsumerAi(']
   ]) {
     const start = source.indexOf("export async function " + name + "(");
     assert.notEqual(start, -1, name + " handler must exist");
@@ -62,6 +62,7 @@ test("out-of-scope redirects are checked before direct workspace credit charging
     const guardIndex = body.indexOf(guard);
     const chargeIndex = body.indexOf(charge);
     assert.ok(guardIndex >= 0 && chargeIndex > guardIndex, name + " must guard before charging");
+    assert.equal(body.includes("b.creditCost"), false, name + " must never read a client-supplied credit amount");
   }
   const indexSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
   const aiStart = indexSource.indexOf("async function ai(");

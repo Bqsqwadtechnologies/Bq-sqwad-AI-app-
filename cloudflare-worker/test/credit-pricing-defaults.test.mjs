@@ -28,7 +28,7 @@ test("all fixed and per-second launch prices are present in generation seed data
     ["speech.synthesize", "0.0145833"], ["file.pdf", "0.3"], ["file.docx", "0.3"],
     ["file.xlsx", "0.45"], ["file.csv", "0.15"], ["file.txt", "0.15"], ["file.md", "0.15"],
     ["file.html", "0.15"], ["file.json", "0.15"], ["file.code", "0.15"], ["file.xml", "0.15"],
-    ["file.yaml", "0.15"], ["web.search", "0.2"], ["web.research", "7"],
+    ["file.yaml", "0.15"], ["web.search", "0.6"], ["web.research", "7"],
     ["chat.background_upload", "2"], ["team.member_message", "0"], ["feature.connector_action", "0.4"],
     ["resume.generate", "0.75"], ["video.generate", "87.573"],
   ]) {

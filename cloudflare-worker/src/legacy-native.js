@@ -109,6 +109,7 @@ export async function workspaceScopeRedirect(workspace, prompt) {
   const result = classifyWorkspaceScope(key, prompt);
   return result.inScope ? null : result.redirect;
 }
+const COMPANION_CAPS={input:2000,output:1000};
 async function section(name){
   const saved = await firestoreGet("planCatalog/config").catch(() => null);
   const catalog = mergeCommercialCatalog(saved?.catalog || COMMERCIAL_CATALOG);
@@ -169,8 +170,6 @@ export async function companionChat(env,user,b,charge,commit,reverse){
   if(!m)throw new Error("message_required");
   const redirect = await workspaceScopeRedirect("companion", m);
   if (redirect) return { ok: true, redirect };
-  const g=await gate(user,env,"companionfree");
-  // Companion Free operates with standard plan allowances
   const normMsg = m.toLowerCase().trim().replace(/[?.!,;:]+$/, "");
   if (normMsg) {
     const pastMessages = await firestoreQuery("companionMessages", {
@@ -204,60 +203,75 @@ export async function companionChat(env,user,b,charge,commit,reverse){
       };
     }
   }
-  const r=await charge(user.uid,Number(b.creditCost||0),"companion",user);
-  try{
-    const p=await firestoreGet("companionProfiles/"+user.uid)||{};
-    const settings=await firestoreGet("companionSettings/"+user.uid)||{};
-    const allowedPersonality=new Set(["Warm","Caring","Encouraging","Calm","Motivational","Professional"]);
-    const requestedPersonality=clean(b.personality||p.personality||"Warm",40);
-    const personality=allowedPersonality.has(requestedPersonality)?requestedPersonality:"Warm";
-    const history=settings.saveHistory===false||p.memoryEnabled===false?[]:await firestoreQuery("companionMessages",{filters:[{field:{fieldPath:"uid"},op:"EQUAL",value:{stringValue:user.uid}}],limit:20});
-    history.sort((x,y)=>String(x.createdAt||"").localeCompare(String(y.createdAt||"")));
-    const memory=p.memoryEnabled===false?"":history.map(x=>String(x.role||"user")+": "+clean(x.text,1000)).join("\n");
-    let searchEvidence = "";
-    if (b.webSearch === true) {
-      try {
-        const s = await callTavily(env, m, 3, false);
-        const sources = (s.sources || []).slice(0, 3).map(x => ({ title: clean(x.title, 200), url: clean(x.url, 500), snippet: clean(x.snippet, 600) }));
-        if (sources.length > 0) {
-          searchEvidence = "\n\nLive Web Search Results (cite URLs where relevant):\n" + sources.map((x, i) => "[" + (i + 1) + "] " + x.title + "\nURL: " + x.url + "\n" + x.snippet).join("\n\n");
-        }
-      } catch (searchErr) {
-        console.warn("Companion live web search error:", searchErr?.message || searchErr);
+  // Shared-credit metering: the server measures tokens and selects the price.
+  // The client never supplies a credit amount.
+  const p=await firestoreGet("companionProfiles/"+user.uid)||{};
+  const settings=await firestoreGet("companionSettings/"+user.uid)||{};
+  const allowedPersonality=new Set(["Warm","Caring","Encouraging","Calm","Motivational","Professional"]);
+  const requestedPersonality=clean(b.personality||p.personality||"Warm",40);
+  const personality=allowedPersonality.has(requestedPersonality)?requestedPersonality:"Warm";
+  // Memory and history are available to every user; only the user's own
+  // memory/history switches turn them off.
+  const history=settings.saveHistory===false||p.memoryEnabled===false?[]:await firestoreQuery("companionMessages",{filters:[{field:{fieldPath:"uid"},op:"EQUAL",value:{stringValue:user.uid}}],limit:20}).catch(()=>[]);
+  history.sort((x,y)=>String(x.createdAt||"").localeCompare(String(y.createdAt||"")));
+  let searchEvidence = "", searchSources = [];
+  if (b.webSearch === true) {
+    try {
+      const s = await callTavily(env, m, 3, false);
+      searchSources = (s.sources || []).slice(0, 3).map(x => ({ title: clean(x.title, 200), url: clean(x.url, 500), snippet: clean(x.snippet, 600) }));
+      if (searchSources.length > 0) {
+        searchEvidence = "\n\nLive Web Search Results (cite URLs where relevant):\n" + searchSources.map((x, i) => "[" + (i + 1) + "] " + x.title + "\nURL: " + x.url + "\n" + x.snippet).join("\n\n");
       }
+    } catch (searchErr) {
+      console.warn("Companion live web search error:", searchErr?.message || searchErr);
     }
-    const z=await runProvider(env,{primaryProviderId:"openai",primaryModelId:"gpt-6-luna",fallbackProviderIds:[]},{message:m + (searchEvidence ? searchEvidence : ""),system:["You are Goodshina, the named AI companion inside BQ SQWAD AI. You are powered by BQ SQWAD AI.",workspaceScopeSystemPrompt("companion"),"Be warm, supportive, respectful and concise.","Do not claim to be human or a real-world person.","Respect the user's boundaries and do not pressure them.","Personality: "+personality,memory?"Conversation memory:\n"+memory:""].filter(Boolean).join("\n")});
-    const replyText=String(z.text||"").trim();if(!replyText)throw new Error("Goodshina returned an empty response.");
-    if(settings.saveHistory!==false){
-      await firestoreCreate("companionMessages/"+crypto.randomUUID(),{uid:user.uid,role:"user",text:m,createdAt:new Date()});
-      await firestoreCreate("companionMessages/"+crypto.randomUUID(),{uid:user.uid,role:"assistant",text:replyText,createdAt:new Date(),providerId:z.providerId||null,modelId:"gpt-6-luna",assistantName:"Goodshina"});
-    }
-    await commit(user.uid,r.reservationId,z.providerId||"companion");
-    return {ok:true,text:replyText,answer:replyText,creditsCharged:r.amount||0,cached:false,modelId:"gpt-6-luna",assistantName:"Goodshina"};
-  }catch(e){await reverse(user.uid,r.reservationId);throw e}
+  }
+  const baseSystem=["You are Goodshina, the named AI companion inside BQ SQWAD AI. You are powered by BQ SQWAD AI.",workspaceScopeSystemPrompt("companion"),"Be warm, supportive, respectful and concise.","Do not claim to be human or a real-world person.","Respect the user's boundaries and do not pressure them.","Personality: "+personality].join("\n");
+  const message=m+(searchEvidence?searchEvidence:"");
+  // Companion per-turn input cap: keep the newest memory lines that fit.
+  const inputBudgetChars=Math.max(0,Math.floor(COMPANION_CAPS.input*3.5)-message.length-baseSystem.length-40);
+  const memoryLines=p.memoryEnabled===false?[]:history.map(x=>String(x.role||"user")+": "+clean(x.text,1000));
+  const kept=[];let used=0;
+  for(let i=memoryLines.length-1;i>=0;i--){const line=memoryLines[i];if(used+line.length+1>inputBudgetChars)break;kept.unshift(line);used+=line.length+1}
+  const system=[baseSystem,kept.length?"Conversation memory:\n"+kept.join("\n"):""].filter(Boolean).join("\n");
+  const searchCharge=searchSources.length&&globalThis.__bqConsumerSearch?await globalThis.__bqConsumerSearch.reserve(env,user,searchSources,"companion"):{reservationId:null,amount:0};
+  let result;
+  try{
+    result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"companion",body:b,message:message.slice(0,Math.floor(COMPANION_CAPS.input*3.5)),system,clientKey:b.requestId,estimatedOutputTokens:COMPANION_CAPS.output,run:async()=>{
+      const z=await runProvider(env,{primaryProviderId:"openai",primaryModelId:"gpt-6-luna",fallbackProviderIds:[]},{message:message.slice(0,Math.floor(COMPANION_CAPS.input*3.5)),system,maxOutputTokens:COMPANION_CAPS.output});
+      if(!String(z.text||"").trim())throw new Error("Goodshina returned an empty response.");
+      return z;
+    }});
+  }catch(e){if(searchCharge.reservationId)await globalThis.__bqConsumerSearch.reverse(user.uid,searchCharge.reservationId).catch(()=>{});throw e}
+  if(searchCharge.reservationId)await globalThis.__bqConsumerSearch.commit(user.uid,searchCharge.reservationId).catch(()=>{});
+  const replyText=String(result.text||"").trim();
+  if(settings.saveHistory!==false&&result.duplicate!==true){
+    await firestoreCreate("companionMessages/"+crypto.randomUUID(),{uid:user.uid,role:"user",text:m,createdAt:new Date()});
+    await firestoreCreate("companionMessages/"+crypto.randomUUID(),{uid:user.uid,role:"assistant",text:replyText,createdAt:new Date(),providerId:result.providerId||null,modelId:"gpt-6-luna",assistantName:"Goodshina",creditsCharged:Number(result.creditsCharged||0)});
+  }
+  const creditsCharged=Math.round((Number(result.creditsCharged||0)+Number(searchCharge.amount||0))*1e7)/1e7;
+  return {ok:true,text:replyText,answer:replyText,creditsCharged,searchCreditsCharged:Number(searchCharge.amount||0),tokenCreditsCharged:Number(result.creditsCharged||0),billing:result.billing,pricingMode:result.pricingMode,cached:false,modelId:"gpt-6-luna",assistantName:"Goodshina"};
 }
 export async function companionCheckins(uid){const a=await firestoreQuery("companionCheckins",{filters:[{field:{fieldPath:"uid"},op:"EQUAL",value:{stringValue:uid}}],limit:60});a.sort((x,y)=>String(y.createdAt||"").localeCompare(String(x.createdAt||"")));return {ok:true,items:a.map(x=>({id:String(x.__name||"").split("/").pop(),...x}))}}
 export async function companionCheckin(env,user,b,charge,commit,reverse){
   const p=clean(b.prompt||"How are you doing today?",500);
   const redirect = await workspaceScopeRedirect("companion", p);
   if (redirect) return { ok: true, redirect };
-  const g=await gate(user,env,"companionfree");
-  // Companion Free operates with standard plan allowances
   const allowedPersonality=new Set(["Warm","Caring","Encouraging","Calm"]);
   const requestedPersonality=clean(b.personality||"Warm",40);
   const personality=allowedPersonality.has(requestedPersonality)?requestedPersonality:"Warm";
-  const r=await charge(user.uid,Number(b.creditCost||0),"companion_checkin",user);
-  try{
-    const z=await runProvider(env,{primaryProviderId:"openai",primaryModelId:"gpt-6-luna",fallbackProviderIds:[]},{message:p,system:"You are Goodshina, the named AI companion inside BQ SQWAD AI. Give a brief reflective check-in prompt. "+workspaceScopeSystemPrompt("companion")+" Personality: "+personality+". Be supportive and respectful. Do not present yourself as a human."});
-    const responseText=String(z.text||"").trim();if(!responseText)throw new Error("Goodshina returned an empty response.");
-    const settings=await firestoreGet("companionSettings/"+user.uid)||{};
-    if(settings.saveHistory!==false){
-      const id=crypto.randomUUID();
-      await firestoreCreate("companionCheckins/"+id,{uid:user.uid,prompt:p,response:responseText,createdAt:new Date()});
-    }
-    await commit(user.uid,r.reservationId,z.providerId||"companion_checkin");
-    return {ok:true,text:responseText,creditsCharged:r.amount||0};
-  }catch(e){await reverse(user.uid,r.reservationId);throw e}
+  const system="You are Goodshina, the named AI companion inside BQ SQWAD AI. Give a brief reflective check-in prompt. "+workspaceScopeSystemPrompt("companion")+" Personality: "+personality+". Be supportive and respectful. Do not present yourself as a human.";
+  const result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"companion",body:{...b,mode:"standard"},message:p,system,clientKey:b.requestId,estimatedOutputTokens:400,run:async()=>{
+    const z=await runProvider(env,{primaryProviderId:"openai",primaryModelId:"gpt-6-luna",fallbackProviderIds:[]},{message:p,system,maxOutputTokens:COMPANION_CAPS.output});
+    if(!String(z.text||"").trim())throw new Error("Goodshina returned an empty response.");
+    return z;
+  }});
+  const responseText=String(result.text||"").trim();
+  const settings=await firestoreGet("companionSettings/"+user.uid)||{};
+  if(settings.saveHistory!==false&&result.duplicate!==true){
+    await firestoreCreate("companionCheckins/"+crypto.randomUUID(),{uid:user.uid,prompt:p,response:responseText,createdAt:new Date()});
+  }
+  return {ok:true,text:responseText,creditsCharged:Number(result.creditsCharged||0),billing:result.billing,pricingMode:result.pricingMode};
 }
 export async function companionSettings(uid){return {ok:true,settings:await firestoreGet("companionSettings/"+uid)||{notifications:true,saveHistory:true}}}
 export async function saveCompanionSettings(uid,b){const p={};for(const k of ["notifications","saveHistory","safeMode","voiceName","avatarStyle"])if(b[k]!==undefined)p[k]=b[k];p.updatedAt=new Date();await firestoreSet("companionSettings/"+uid,p,true);return {ok:true}}
@@ -273,95 +287,85 @@ export async function learningProgress(uid){const a=await firestoreQuery("learni
 export const LEARNING_FREE_MONTHLY_TOKENS={input:1000,output:1500};
 function learningQuotaMonthKey(date=new Date()){return date.getUTCFullYear()+"_"+String(date.getUTCMonth()+1).padStart(2,"0")}
 export function applyLearningQuota(usage,used){const freeIn=Math.max(0,LEARNING_FREE_MONTHLY_TOKENS.input-Number(used?.freeInputTokensUsed||0)),freeOut=Math.max(0,LEARNING_FREE_MONTHLY_TOKENS.output-Number(used?.freeOutputTokensUsed||0)),inTok=Math.max(0,Number(usage?.inputTokens||0)),outTok=Math.max(0,Number(usage?.outputTokens||0)),coveredIn=Math.min(inTok,freeIn),coveredOut=Math.min(outTok,freeOut);return {coveredInputTokens:coveredIn,coveredOutputTokens:coveredOut,billableInputTokens:inTok-coveredIn,billableOutputTokens:outTok-coveredOut,freeRemainingBefore:freeIn+freeOut}}
-async function readLearningQuota(uid){const path="userMonthlyQuotas/"+uid+"_"+learningQuotaMonthKey();const doc=await firestoreGet(path).catch(()=>null);return {path,doc,learning:doc?.learning||{}}}
-async function writeLearningQuota(uid,q,usage,applied){const now=new Date().toISOString(),cur=q.learning||{};await firestoreSet(q.path,{uid,month:learningQuotaMonthKey(),updatedAt:now,learning:{usedInputTokens:Number(cur.usedInputTokens||0)+Number(usage.inputTokens||0),usedOutputTokens:Number(cur.usedOutputTokens||0)+Number(usage.outputTokens||0),freeInputTokensUsed:Number(cur.freeInputTokensUsed||0)+applied.coveredInputTokens,freeOutputTokensUsed:Number(cur.freeOutputTokensUsed||0)+applied.coveredOutputTokens,updatedAt:now}}).catch(()=>null)}
-export async function learningSession(env,user,b,charge,commit,reverse,meter=null){const goal=clean(b.goal);if(!goal)throw new Error("learning_goal_required");const redirect=await workspaceScopeRedirect("learning",goal);if(redirect)return {ok:true,redirect};const g=await gate(user,env,"explorer"),plan=g.planId,mode=clean(b.mode||"Tutor",32).toLowerCase(),feature=clean(b.feature,40).toLowerCase();const legacyCovered=g.adminTestMode===true||["learnscholar","learnfamily","learnschool"].includes(plan);const normGoal=goal.toLowerCase().trim().replace(/\s+/g," ");
+export async function learningSession(env,user,b,charge,commit,reverse,meter=null){
+  const goal=clean(b.goal);if(!goal)throw new Error("learning_goal_required");
+  const redirect=await workspaceScopeRedirect("learning",goal);if(redirect)return {ok:true,redirect};
+  const mode=clean(b.mode||"Tutor",32).toLowerCase(),feature=clean(b.feature,40).toLowerCase(),subject=clean(b.subject||"General",80);
+  const normGoal=goal.toLowerCase().trim().replace(/\s+/g," ");
   const pastSessions=await firestoreQuery("learningSessions",{filters:[{field:{fieldPath:"uid"},op:"EQUAL",value:{stringValue:user.uid}}],limit:100}).catch(()=>[]);
   const cachedMatch=pastSessions.find(s=>{
     if(String(s.status||"completed")!=="completed")return false;
     const pastGoal=String(s.goal||"").toLowerCase().trim().replace(/\s+/g," ");
-    const pastSubject=String(s.subject||"").toLowerCase().trim();
-    const currSubject=clean(b.subject||"General",80).toLowerCase().trim();
-    const pastMode=String(s.mode||"").toLowerCase().trim();
-    return pastGoal===normGoal&&pastSubject===currSubject&&pastMode===mode&&(s.text||s.answer);
+    return pastGoal===normGoal&&String(s.subject||"").toLowerCase().trim()===subject.toLowerCase().trim()&&String(s.mode||"").toLowerCase().trim()===mode&&(s.text||s.answer);
   });
   if(cachedMatch){
-    return {ok:true,id:cachedMatch.id||crypto.randomUUID(),planId:plan,mode,subject:clean(b.subject||"General",80),text:cachedMatch.text||cachedMatch.answer||"",answer:cachedMatch.text||cachedMatch.answer||"",creditsCharged:0,cached:true};
+    return {ok:true,id:cachedMatch.id||crypto.randomUUID(),mode,subject,text:cachedMatch.text||cachedMatch.answer||"",answer:cachedMatch.text||cachedMatch.answer||"",creditsCharged:0,cached:true,billing:"cached"};
   }
   const system=[
-        "You are BQ Sqwad AI Learning Studio, a structured, age-appropriate learning tutor.",
-        "Teach rather than merely answer. Use clear steps, examples, checks for understanding and concise practice.",
-        "Never invent curriculum requirements, exam dates, marking schemes or school policies.",
-        workspaceScopeSystemPrompt("learning"),
-        "Mode: " + mode,
-        "Subject: " + clean(b.subject || "General", 80),
-        feature ? "Tool: " + feature : ""
-      ].filter(Boolean).join("\n");
-  // Quota-first metering. While free allowance remains nothing is reserved, so
-  // a zero balance never blocks a free lesson; afterwards a small measured
-  // reservation is taken and settled to the real token price.
-  let quota=null,pricing=null,r={reservationId:null,amount:0};
-  if(!legacyCovered&&meter){
-    quota=await readLearningQuota(user.uid);
-    pricing=await meter.resolveTokenPricing("openai","gpt-6-luna","chat",{});
-    if(!pricing?.configured)throw Object.assign(new Error("token_pricing_not_configured"),{httpStatus:409,safeError:"provider_unavailable"});
-    const freeLeft=applyLearningQuota({inputTokens:0,outputTokens:0},quota.learning).freeRemainingBefore>0;
-    if(!freeLeft)r=await charge(user.uid,meter.estimateTokenReservation({message:goal,system,pricing}),"learning_tokens",user,{allowFractional:true});
+    "You are BQ Sqwad AI Learning Studio, a structured, age-appropriate learning tutor.",
+    "Teach rather than merely answer. Use clear steps, examples, checks for understanding and concise practice.",
+    "Never invent curriculum requirements, exam dates, marking schemes or school policies.",
+    workspaceScopeSystemPrompt("learning"),
+    "Mode: " + mode,
+    "Subject: " + subject,
+    feature ? "Tool: " + feature : ""
+  ].filter(Boolean).join("\n");
+  // Learning Studio uses its own feature key and the shared monthly free
+  // allowance (1,000 input / 1,500 output tokens) before credits.
+  const result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"learning_studio",body:{...b,mode:b.pricingMode||(mode==="exam"?"exam":undefined)},message:goal,system,clientKey:b.requestId,estimatedOutputTokens:1500});
+  const answer=String(result.text||"").trim();if(!answer)throw new Error("Learning Studio returned an empty response.");
+  const id=crypto.randomUUID();
+  if(result.duplicate!==true){
+    await firestoreCreate("learningSessions/"+id,{uid:user.uid,id,mode,subject,goal,text:answer,answer,feature:feature||null,status:"completed",providerId:result.providerId||null,modelId:result.modelId||null,pricingMode:result.pricingMode,creditsCharged:Number(result.creditsCharged||0),createdAt:new Date(),updatedAt:new Date()});
   }
-  try{let z;
-    z = await runProvider(env, { primaryProviderId: "openai", primaryModelId: "gpt-6-luna", fallbackProviderIds: [] }, {
-      message: goal,
-      system
-    });
-  const answer=String(z.text||"").trim();if(!answer)throw new Error("Learning Studio returned an empty response.");
-  const id=crypto.randomUUID();await firestoreCreate("learningSessions/"+id,{uid:user.uid,id,planId:plan,mode,subject:clean(b.subject||"General",80),goal,text:answer,answer,feature:feature||null,status:"completed",providerId:z.providerId||null,modelId:z.modelId||null,createdAt:new Date(),updatedAt:new Date()});let creditsCharged=0;
-  if(quota&&meter){
-    const usage=meter.normalizeProviderUsage(z.providerId||"openai",z.usage||{});
-    const applied=applyLearningQuota(usage,quota.learning);
-    await writeLearningQuota(user.uid,quota,usage,applied);
-    const billableUsage={...usage,inputTokens:applied.billableInputTokens,outputTokens:applied.billableOutputTokens,cachedInputTokens:Math.min(Number(usage.cachedInputTokens||0),applied.billableInputTokens),reasoningTokens:0,normalOutputTokens:applied.billableOutputTokens};
-    const calc=meter.calculateTokenCost({usage:billableUsage,pricing,creditReferenceValueUsd:pricing.creditReferenceValueUsd,multiplier:pricing.customerMultiplier});
-    const due=applied.billableInputTokens+applied.billableOutputTokens>0?Number(calc.customerCredits||0):0;
-    if(r.reservationId){const settled=await meter.settleCreditReservation(user.uid,r.reservationId,due,z.providerId||"openai");creditsCharged=Number(settled?.amount||0)}
-    else if(due>0){
-      // This lesson crossed the end of the free allowance: charge the overage.
-      // If the balance can't cover it, the lesson started inside the allowance
-      // and is honoured rather than lost.
-      const extra=await charge(user.uid,due,"learning_tokens",user,{allowFractional:true}).catch(()=>null);
-      if(extra?.reservationId){await commit(user.uid,extra.reservationId,z.providerId||"learning_studio");creditsCharged=Number(extra.amount||0)}
-    }
-    await meter.recordTokenUsage({uid:user.uid,feature:"learning_studio",providerId:z.providerId||"openai",modelId:z.modelId||"gpt-6-luna",usage,pricing,calculation:calc,requestId:id,chargedCredits:creditsCharged,planCovered:false}).catch(()=>{});
-  }else if(r.reservationId){await commit(user.uid,r.reservationId,z.providerId||"learning_studio")}
-  return {ok:true,id,planId:plan,mode,subject:clean(b.subject||"General",80),text:answer,answer,creditsCharged,billing:legacyCovered?"covered":"metered"}}catch(e){await reverse(user.uid,r.reservationId);throw e}}
-
+  return {ok:true,id,mode,subject,text:answer,answer,creditsCharged:Number(result.creditsCharged||0),billing:result.billing,pricingMode:result.pricingMode,freeAllowanceUsed:result.freeAllowanceUsed===true,freeAllowanceRemaining:result.freeAllowanceRemaining||null};
+}
 export async function truthguardCatalog(user,env){const g=await gate(user,env,"truthguardfree"),p=await section("truthguard"),s=await firestoreGet("truthGuardSettings/"+user.uid);return {ok:true,activePlanId:g.planId,adminTestMode:g.adminTestMode,cardVerified:g.cardVerified,settings:s||{showSources:true,showReliability:true,conservativeVerdicts:true,saveHistory:true,defaultDeepResearch:false},plans:p.map(x=>({id:x.id,name:x.name,description:x.description||"",productId:x.productId||null,productType:x.productType||"subs",price:x.price||{},features:x.features||[],limits:x.limits||{},basePlans:x.basePlans||[],billingPeriods:x.billingPeriods||[],trialDays:x.trialDays||0,trialEligible:x.trialEligible!==false,playEligible:x.playEligible===true}))}}
 export async function truthguardSettings(uid){return {ok:true,settings:await firestoreGet("truthGuardSettings/"+uid)||{showSources:true,showReliability:true,conservativeVerdicts:true,saveHistory:true,defaultDeepResearch:false}}}
 export async function saveTruthguardSettings(uid,b){const o=await firestoreGet("truthGuardSettings/"+uid)||{},n={showSources:b.showSources==null?o.showSources!==false:b.showSources===true,showReliability:b.showReliability==null?o.showReliability!==false:b.showReliability===true,conservativeVerdicts:b.conservativeVerdicts==null?o.conservativeVerdicts!==false:b.conservativeVerdicts===true,saveHistory:b.saveHistory==null?o.saveHistory!==false:b.saveHistory===true,defaultDeepResearch:b.defaultDeepResearch===true,updatedAt:new Date()};await firestoreSet("truthGuardSettings/"+uid,n,true);return {ok:true,settings:{...n,updatedAt:null}}}
 export async function truthguardHistory(uid,limit=100){const safeLimit=Math.min(100,Math.max(1,Number(limit)||100));const [nativeChecks,webChecks]=await Promise.all([firestoreQuery("truthGuardChecks",{filters:[{field:{fieldPath:"uid"},op:"EQUAL",value:{stringValue:uid}}],limit:100}).catch(()=>[]),firestoreQuery("truthguardChecks",{filters:[{field:{fieldPath:"uid"},op:"EQUAL",value:{stringValue:uid}}],limit:100}).catch(()=>[])]);const a=[...nativeChecks,...webChecks];a.sort((x,y)=>String(y.createdAt||"").localeCompare(String(x.createdAt||"")));return {items:a.slice(0,safeLimit).map(x=>({id:String(x.__name||"").split("/").pop(),claim:String(x.claim||""),analysis:String(x.analysis||x.explanation||(x.headline?x.headline+"\n"+(x.explanation||""):"")||""),sources:Array.isArray(x.sources)?x.sources:(typeof x.sources==="string"?(()=>{try{return JSON.parse(x.sources);}catch{return [];}})():[]),depth:String(x.depth||"standard"),planId:String(x.planId||"truthguardfree"),createdAt:x.createdAt||null}))}}
 async function reserveTruthGuardMonthlyUsage(uid,monthKey,planId,limit){const path="truthGuardUsageCounters/"+uid+"_"+monthKey;for(let attempt=0;attempt<6;attempt++){const current=await firestoreGet(path);const count=Math.max(0,Number(current?.count||0));if(count>=limit)throw new Error("truthguard_monthly_limit_reached");const data={uid,monthKey,planId,count:count+1,updatedAt:new Date()};try{if(current)await firestoreCommit([{path,data,updateTime:current.__updateTime}]);else await firestoreCommit([{path,data,create:true}]);return path}catch(error){if(attempt===5)throw new Error("truthguard_usage_reservation_failed")}}throw new Error("truthguard_usage_reservation_failed")}
 async function releaseTruthGuardMonthlyUsage(path){for(let attempt=0;attempt<5;attempt++){const current=await firestoreGet(path);if(!current||Number(current.count||0)<=0)return;try{await firestoreCommit([{path,data:{uid:current.uid,monthKey:current.monthKey,planId:current.planId,count:Math.max(0,Number(current.count||0)-1),updatedAt:new Date()},updateTime:current.__updateTime}]);return}catch{if(attempt===4)return}}}
-export async function truthguardCheck(env,user,b,charge,commit,reverse){const claim=clean(b.claim);if(!claim)throw new Error("truthguard_claim_required");const redirect=await workspaceScopeRedirect("truthguard",claim);if(redirect)return {ok:true,redirect};const g=await gate(user,env,"truthguardfree"),plan=g.planId,deep=Boolean(b.deepResearch&&(g.adminTestMode||["tgpro","tgteam"].includes(plan))),sourceLimit=plan==="truthguardfree"?3:plan==="tgplus"?10:20,monthlyLimit=plan==="truthguardfree"?5:plan==="tgplus"?150:plan==="tgpro"?1000:Infinity,r=await charge(user.uid,Number(b.creditCost||0),"truth_guard",user);let usageCounterPath=null;try{if(!g.adminTestMode&&Number.isFinite(monthlyLimit)){const monthKey=new Date().toISOString().slice(0,7);usageCounterPath=await reserveTruthGuardMonthlyUsage(user.uid,monthKey,plan,monthlyLimit);}let s={sources:[]};try{s=await callTavily(env,claim,sourceLimit,deep);}catch(searchErr){console.warn("TruthGuard compulsory web evidence search failed:",searchErr?.message||searchErr);throw new Error("TruthGuard requires compulsory live web evidence. Web search service is temporarily unavailable, please retry.");}const sources=(s.sources||[]).slice(0,sourceLimit).map(x=>({title:clean(x.title,500),url:clean(x.url,2000),snippet:clean(x.snippet,4000)})),evidence=sources.length>0?sources.map((x,i)=>"["+(i+1)+"] "+x.title+"\nURL: "+x.url+"\n"+x.snippet).join("\n\n"):"(No direct web sources returned. Evaluate the claim against known consensus facts, state what evidence is required, and provide a clear objective verdict.)",settings=await firestoreGet("truthGuardSettings/"+user.uid)||{};
-  let z;
-  try {
-    z = await runProvider(env, { primaryProviderId: "openai", primaryModelId: "gpt-6-luna", fallbackProviderIds: [] }, {
-      message: claim,
-      system: [
-        "You are TruthGuard AI, an evidence-first claim verification system.",
-        "Evaluate the supplied claim thoroughly.",
-        "Return a clear verdict (Verified True, Mostly True, Mixed, Mostly False, False, or Unverified), confidence score, plain-English explanation, and reasoning.",
-        sources.length > 0 ? "Retrieved Web Evidence:\n" + evidence : evidence
-      ].join("\n\n")
-    });
-  } catch (providerError) {
-    console.warn("truthguard_provider_fallback:", providerError?.message);
-    const verdict = sources.length > 0 ? "Evidence Review" : "Unverified";
-    const summary = sources.length > 0
-      ? "**Verdict:** " + verdict + "\n\n**Claim:** " + claim + "\n\n**Retrieved Sources:**\n" + sources.map((s, idx) => "[" + (idx + 1) + "] " + s.title + ": " + s.snippet + " (" + s.url + ")").join("\n\n")
-      : "**Verdict:** Unverified\n\n**Claim:** " + claim + "\n\nNo definitive public verification source was retrieved for this claim. Further evidence is needed to confirm accuracy.";
-    z = { text: summary, providerId: "truthguard_evidence", modelId: "gpt-6-luna" };
+export async function truthguardCheck(env,user,b,charge,commit,reverse){
+  const claim=clean(b.claim);if(!claim)throw new Error("truthguard_claim_required");
+  const redirect=await workspaceScopeRedirect("truthguard",claim);if(redirect)return {ok:true,redirect};
+  // Deep Evidence Sweep is available to every user; it is billed at the
+  // admin-configured deep-mode multiplier (default 3x) instead of a plan gate.
+  const deep=b.deepResearch===true;
+  const sourceLimit=deep?10:3;
+  // Historical paid TruthGuard plans keep their monthly check allowance.
+  const g=await gate(user,env,"truthguardfree"),plan=g.planId;
+  const historicalLimit=plan==="tgplus"?150:plan==="tgpro"?1000:Infinity;
+  let usageCounterPath=null;
+  if(!g.adminTestMode&&Number.isFinite(historicalLimit)){usageCounterPath=await reserveTruthGuardMonthlyUsage(user.uid,new Date().toISOString().slice(0,7),plan,historicalLimit);}
+  let searchCharge={reservationId:null,amount:0};
+  try{
+    let s={sources:[]};
+    try{s=await callTavily(env,claim,sourceLimit,deep);}catch(searchErr){console.warn("TruthGuard compulsory web evidence search failed:",searchErr?.message||searchErr);throw new Error("TruthGuard requires compulsory live web evidence. Web search service is temporarily unavailable, please retry.");}
+    const sources=(s.sources||[]).slice(0,sourceLimit).map(x=>({title:clean(x.title,500),url:clean(x.url,2000),snippet:clean(x.snippet,4000)}));
+    const evidence=sources.length>0?sources.map((x,i)=>"["+(i+1)+"] "+x.title+"\nURL: "+x.url+"\n"+x.snippet).join("\n\n"):"(No direct web sources returned. Evaluate the claim against known consensus facts, state what evidence is required, and provide a clear objective verdict.)";
+    const settings=await firestoreGet("truthGuardSettings/"+user.uid)||{};
+    if(sources.length&&globalThis.__bqConsumerSearch)searchCharge=await globalThis.__bqConsumerSearch.reserve(env,user,sources,"truth_guard");
+    const system=[
+      "You are TruthGuard AI, an evidence-first claim verification system.",
+      "Evaluate the supplied claim thoroughly.",
+      deep?"Deep Evidence Sweep: cross-check every source, note agreements and conflicts, and explain the weight of evidence in detail.":"",
+      "Return a clear verdict (Verified True, Mostly True, Mixed, Mostly False, False, or Unverified), confidence score, plain-English explanation, and reasoning.",
+      sources.length > 0 ? "Retrieved Web Evidence:\n" + evidence : evidence
+    ].filter(Boolean).join("\n\n");
+    const result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"truth_guard",body:{...b,deepResearch:deep},message:claim,system,clientKey:b.requestId,estimatedOutputTokens:deep?2000:1000});
+    const analysis=String(result.text||"").trim();if(!analysis)throw new Error("TruthGuard returned an empty analysis.");
+    if(searchCharge.reservationId)await globalThis.__bqConsumerSearch.commit(user.uid,searchCharge.reservationId).catch(()=>{});
+    const id=crypto.randomUUID();
+    if(settings.saveHistory!==false&&result.duplicate!==true){const doc={uid:user.uid,claim,analysis,explanation:analysis,sources,depth:deep?"deep":"standard",planId:plan,providerId:result.providerId||null,modelId:result.modelId||null,pricingMode:result.pricingMode,createdAt:new Date(),updatedAt:new Date()};await Promise.all([firestoreCreate("truthGuardChecks/"+id,doc).catch(()=>null),firestoreCreate("truthguardChecks/"+id,{...doc,sources:JSON.stringify(sources),signals:"[]"}).catch(()=>null)]);}
+    const creditsCharged=Math.round((Number(result.creditsCharged||0)+Number(searchCharge.amount||0))*1e7)/1e7;
+    return {ok:true,id:settings.saveHistory!==false?id:null,claim,analysis,sources,depth:deep?"deep":"standard",creditsCharged,tokenCreditsCharged:Number(result.creditsCharged||0),searchCreditsCharged:Number(searchCharge.amount||0),billing:result.billing,pricingMode:result.pricingMode,modeMultiplier:result.multiplier};
+  }catch(e){
+    if(usageCounterPath)await releaseTruthGuardMonthlyUsage(usageCounterPath);
+    if(searchCharge.reservationId)await globalThis.__bqConsumerSearch.reverse(user.uid,searchCharge.reservationId).catch(()=>{});
+    throw e;
   }
-  const analysis=String(z.text||"").trim();if(!analysis)throw new Error("TruthGuard returned an empty analysis.");const id=crypto.randomUUID();if(settings.saveHistory!==false){const doc={uid:user.uid,claim,analysis,explanation:analysis,sources,depth:deep?"deep":"standard",planId:plan,providerId:z.providerId||null,modelId:z.modelId||null,createdAt:new Date(),updatedAt:new Date()};await Promise.all([firestoreCreate("truthGuardChecks/"+id,doc).catch(()=>null),firestoreCreate("truthguardChecks/"+id,{...doc,sources:JSON.stringify(sources),signals:"[]"}).catch(()=>null)]);}await commit(user.uid,r.reservationId,z.providerId||"truth_guard");return {ok:true,id:settings.saveHistory!==false?id:null,claim,analysis,sources,planId:plan,creditsCharged:r.amount||0}}catch(e){if(usageCounterPath)await releaseTruthGuardMonthlyUsage(usageCounterPath);await reverse(user.uid,r.reservationId);throw e}}
-
+}
 export async function organizationGet(uid){let x=await firestoreGet("organizationWorkspaces/"+uid);if(!x){x={uid,name:"My Organization",description:"",members:[{id:uid,role:"owner",status:"active"}],channels:[],settings:{assistantEnabled:true,sharedMemoryEnabled:false},knowledge:[],createdAt:new Date(),updatedAt:new Date()};await firestoreSet("organizationWorkspaces/"+uid,x,false)}return {exists:true,...x}}
 export async function organizationUpdate(uid,b){const name=clean(b.name,160);if(!name)throw new Error("organization_name_required");await firestoreSet("organizationWorkspaces/"+uid,{name,description:clean(b.description,2000),updatedAt:new Date()},true);return organizationGet(uid)}
 export async function organizationSettings(uid,b){const x=await organizationGet(uid),s={...(x.settings||{})};for(const k of ["assistantEnabled","sharedMemoryEnabled","sharedKnowledgeEnabled"])if(b[k]!=null)s[k]=b[k]===true;await firestoreSet("organizationWorkspaces/"+uid,{settings:s,updatedAt:new Date()},true);return organizationGet(uid)}
