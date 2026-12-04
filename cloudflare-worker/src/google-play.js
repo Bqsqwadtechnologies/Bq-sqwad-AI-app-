@@ -3,7 +3,7 @@ import { COMMERCIAL_CATALOG, canonicalPlayMappings } from "./plan-catalog-native
 // Only Business AI (monthly/yearly), Business add-ons and monthly credit
 // products are sold on Google Play. Retired consumer plans and yearly credit
 // plans can never be reintroduced through saved admin configuration.
-const RETIRED_PLAY_PRODUCT = /^(companion|learn|explorer|tgplus|tgpro|tgteam|truthguard|lifemathis|lmplus|lmpro|frontier)/;
+const RETIRED_PLAY_PRODUCT = /^(companion|learn|explorer|tgplus|tgpro|tgteam|truthguard|lifemathis|lm[a-z]|frontier)/;
 export function isSellablePlayProduct(p) {
   const productId = String(p?.productId || "");
   const module = String(p?.module || p?.product || "");
