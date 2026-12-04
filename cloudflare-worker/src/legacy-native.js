@@ -312,7 +312,7 @@ export async function learningSession(env,user,b,charge,commit,reverse,meter=nul
   ].filter(Boolean).join("\n");
   // Learning Studio uses its own feature key and the shared monthly free
   // allowance (1,000 input / 1,500 output tokens) before credits.
-  const result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"learning_studio",body:{...b,mode:b.pricingMode||(mode==="exam"?"exam":undefined)},message:goal,system,clientKey:b.requestId,estimatedOutputTokens:1500});
+  const result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"learning_studio",body:{feature,mode:["exam","timed exam","past paper"].includes(mode)?"exam":"standard"},message:goal,system,clientKey:b.requestId,estimatedOutputTokens:1500});
   const answer=String(result.text||"").trim();if(!answer)throw new Error("Learning Studio returned an empty response.");
   const id=crypto.randomUUID();
   if(result.duplicate!==true){

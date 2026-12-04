@@ -4,14 +4,14 @@ import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-test("TruthGuard no longer sells plan cards and keeps a five-check saved history list for free users", async () => {
+test("TruthGuard no longer sells plan cards and saved history has no plan-based limit", async () => {
   const ui = await read("../../app/src/main/java/com/bqsqwad/ai/ui/TruthGuardWorkspace.kt");
   const worker = await read("../src/index.js");
   const legacy = await read("../src/legacy-native.js");
-  assert.doesNotMatch(ui, /TruthGuardPlanStrip\(plans, activePlanId, isAdmin, onOpenPlans\)/);
+  assert.doesNotMatch(ui, /TruthGuardPlanStrip/);
+  assert.doesNotMatch(ui, /Subscribe to Plan/);
   assert.match(ui, /CreditTopupBottomSheet\(/);
-  assert.match(ui, /activePlanId == "truthguardfree"/);
-  assert.match(worker, /const historyLimit=catalog\.adminTestMode\?100:\(String\(catalog\.activePlanId\|\|""\)\.toLowerCase\(\)==="truthguardfree"\?5:100\)/);
+  assert.doesNotMatch(worker, /truthguardfree"\?5:100/);
   assert.match(legacy, /truthguardHistory\(uid,limit=100\)/);
   assert.match(legacy, /a\.slice\(0,safeLimit\)/);
 });

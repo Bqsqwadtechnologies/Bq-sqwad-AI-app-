@@ -176,7 +176,13 @@ export function businessAddonPlayWrite(uid, existingDoc, mapping, { expiryTime, 
     ...(reference ? { lastReference: String(reference) } : {})
   };
   const merged = [...items.filter(item => item && item.id !== id), next];
-  return { path: "businessAddons/" + uid, data: { json: JSON.stringify(merged), updatedAt: new Date(now).toISOString() } };
+  // Optimistic concurrency: the add-on list is one shared JSON document, so two
+  // overlapping purchases must not overwrite each other. The commit fails if the
+  // document changed since it was read, and the caller re-reads and retries.
+  const precondition = existingDoc
+    ? (existingDoc.__updateTime ? { updateTime: existingDoc.__updateTime } : {})
+    : { exists: false };
+  return { path: "businessAddons/" + uid, data: { json: JSON.stringify(merged), updatedAt: new Date(now).toISOString() }, ...precondition };
 }
 
 export function canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState) {
@@ -498,7 +504,22 @@ export async function verifyPlayPurchase(env, firestore, input) {
   writes.push({ path: eventPath, data: event, create: true });
   const canonicalEntitlementWrite = businessAddon ? null : canonicalPlayEntitlementWrite(uid, mapping, verified, lineItem, subscriptionState);
   if (canonicalEntitlementWrite) writes.push(canonicalEntitlementWrite);
-  await firestore.commit(writes);
+  if (businessAddon) {
+    const addonIndex = writes.findIndex(write => write && write.path === "businessAddons/" + uid);
+    for (let attempt = 0; ; attempt += 1) {
+      try { await firestore.commit(writes); break; }
+      catch (error) {
+        const message = String(error?.message || error);
+        const conflict = /FAILED_PRECONDITION|ALREADY_EXISTS|precondition|409|400/i.test(message);
+        if (!conflict || attempt >= 2 || addonIndex < 0) throw error;
+        // Someone else bought or changed an add-on at the same moment: re-read and merge again.
+        if (await firestore.get(eventPath)) break;
+        writes[addonIndex] = businessAddonPlayWrite(uid, await firestore.get("businessAddons/" + uid), mapping, { expiryTime: lineItem.expiryTime || null, basePlanId: verifiedBasePlanId, reference: cycleId });
+      }
+    }
+  } else {
+    await firestore.commit(writes);
+  }
   await finalizePurchaseSideEffects(env, firestore, cycleId, event);
   return { ok: true, alreadyProcessed: false, state: "verified" };
 }

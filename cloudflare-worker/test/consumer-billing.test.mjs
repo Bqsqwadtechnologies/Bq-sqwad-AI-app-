@@ -211,3 +211,15 @@ test("Worker consumer features are no longer blanket plan-covered", async () => 
   assert.equal(source.includes('new Error("frontier_plan_required")'), false);
   assert.equal(source.includes("lifeMathisUsageCounters\", user.uid, workspacePlan.monthKey"), false);
 });
+
+test("Learning exam pricing is derived from the session mode, never a client pricingMode", async () => {
+  const legacy = await readFile(new URL("../src/legacy-native.js", import.meta.url), "utf8");
+  assert.match(legacy, /feature:"learning_studio",body:\{feature,mode:\["exam","timed exam","past paper"\]\.includes\(mode\)\?"exam":"standard"\}/);
+  assert.doesNotMatch(legacy, /b\.pricingMode/);
+});
+
+test("TruthGuard history has no plan-based limit", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /truthguardfree"\?5:100/);
+  assert.match(src, /return json\(await truthguardHistory\(u\.uid,100\)\)/);
+});

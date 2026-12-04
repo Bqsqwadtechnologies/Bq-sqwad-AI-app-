@@ -58,3 +58,13 @@ test("underscore Play product ids (addon_credits_*) are valid", () => {
   for (const id of ["addon_credits_25", "addon_credits_500", "companionplus", "bizaoadvmultimodal"]) assert.equal(isValidPlayProductId(id), true, id);
   for (const id of ["Bad Id", "UPPER", "a.b"]) assert.equal(isValidPlayProductId(id), false, id);
 });
+
+test("Play add-on writes carry an optimistic-concurrency precondition", async () => {
+  const { businessAddonPlayWrite } = await import("../src/google-play.js");
+  const mapping = { planId: "bizaoadvmultimodal", productType: "subs", module: "business-addons" };
+  const fresh = businessAddonPlayWrite("u1", null, mapping, { now: 0 });
+  assert.equal(fresh.exists, false);
+  const existing = businessAddonPlayWrite("u1", { json: "[]", __updateTime: "2026-01-01T00:00:00.000000Z" }, mapping, { now: 0 });
+  assert.equal(existing.updateTime, "2026-01-01T00:00:00.000000Z");
+  assert.equal(existing.data.json.includes("adv_multimodal"), true);
+});
