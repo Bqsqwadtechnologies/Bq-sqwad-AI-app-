@@ -4,7 +4,8 @@
 
 export const PLAN_CATALOG_VERSION = 4;
 
-// Pricing rule (every module): yearly price = monthly price x 12 x 0.83, rounded to the cent.
+// Credit subscriptions are monthly only (auto-renewing). Business AI keeps monthly and yearly.
+// Pricing rule (yearly plans): yearly price = monthly price x 12 x 0.83, rounded to the cent.
 // Google Play caps one product at US$999.99, so yearly plans above that stay website / Contact Sales.
 // Companion Basic sells yearly on the "v2-yearly" base plan: the original "yearly" base plan in
 // Play Console was created with a monthly billing period and must stay deactivated.
@@ -57,45 +58,16 @@ const businessPlans = [
   plan("business","businessenterprise","Business Ultimate",{productId:null,productType:"custom",recurring:false,billingPeriods:["custom"],basePlans:[],price:{custom:"CONTACT"},playEligible:false,contactSales:true,limits:{everything:"unlimited"},features:["Unlimited Everything","Custom AI Model Deployment","Private Cloud","On-Premise","Zero Data Retention Option","Dedicated GPU Infrastructure","Enterprise Security","SOC 2 Ready","GDPR Support","ISO 27001 Ready","HIPAA Ready Architecture","Custom Integrations","Salesforce","SAP","Oracle","Microsoft Dynamics","ServiceNow","Airline Reservation Systems","Banking Core Systems Integration","Dedicated AI Engineers","Dedicated Customer Success Manager","99.99% SLA","24/7 Phone Support","Global Deployment","Custom Contract"]})
 ];
 
-const companionPlans = [
-  plan("companion","companionfree","Companion Free",{productId:null,productType:"free",recurring:false,billingPeriods:["free"],price:{free:0},playEligible:false,features:["Caring text conversation","Personality choice","Daily check-in prompts"]}),
-  plan("companion","companionbasic","Companion Basic",{billingPeriods:["monthly","yearly"],basePlans:["monthly","v2-yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:4.99,yearly:49.70},features:["Memory you control","Full history","Longer conversations"]}),
-  plan("companion","companionplus","Companion Plus",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:9.99,yearly:99.50},features:["Voice conversation","Extra voice choices","Avatar"]}),
-  plan("companion","companionpremium","Companion Premium",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:19.99,yearly:199.10},features:["Real-time voice","Animated avatar","Interrupt/talk-over","Camera interactions"]}),
-  plan("companion","companionultimate","Companion Ultimate",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:34.99,yearly:348.50},features:["Advanced long-term memory","Routines/reminders","Priority response speed","Camera interactions"]})
-];
 
-const learningPlans = [
-  plan("learning","explorer","Explorer",{productId:null,productType:"free",recurring:false,billingPeriods:["free"],price:{free:0},playEligible:false,limits:{learners:1,aiLessonsPerDay:3},features:["1 learner","3 AI lessons/day","Any curriculum/subject","Practice questions","Instant marking","Progress streaks","Badges","Child-safe mode"]}),
-  plan("learning","learnscholar","Scholar",{productId:"learnscholar",productType:"subs",recurring:true,billingPeriods:["monthly","term","yearly"],basePlans:["monthly","term","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:14.99,term:49.99,yearly:149.30},limits:{learners:1,liveAiTeacherMinutesPerMonth:120},features:["1 learner","Unlimited lessons","120 live AI teacher minutes/month","Exam mode","Timed past-paper practice","Homework photo help","Weekly parent report","Downloadable worksheets/revision notes"]}),
-  plan("learning","learnfamily","Family Academy",{productId:"learnfamily",productType:"subs",recurring:true,billingPeriods:["monthly","term","yearly"],basePlans:["monthly","term","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:29.99,term:99.99,yearly:298.70},limits:{learners:5,sharedLiveAiTeacherMinutesPerMonth:400},features:["Up to 5 learners","400 shared live AI teacher minutes/month","Parent dashboard","Sibling leaderboards/challenges","Certificates","Priority support"]}),
-  plan("learning","learnschool","School & Tutor",{productId:"learnschool",productType:"subs",recurring:true,billingPeriods:["monthly","term","yearly"],basePlans:["monthly","term","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:179.99,term:599.99,yearly:1792.70},limits:{learners:60},features:["Up to 60 learners","Learner seats","Teacher dashboards","Classes","Assignments","Bulk onboarding","Curriculum mapping","Coverage reports","Certificates with public verification","Safeguarding log","Data-protection reports","Dedicated onboarding"],configurationNotes:["Yearly price is Contact Sales until the higher applicable Play price limit is available."]})
-];
 
-const truthGuardPlans = [
-  plan("truthguard","truthguardfree","TruthGuard Free",{productId:null,productType:"free",recurring:false,billingPeriods:["free"],price:{free:0},playEligible:false,limits:{checksPerMonth:5},features:["5 checks/month","Verdict","Confidence","Plain-English explanation","Up to 3 cited sources/check"]}),
-  plan("truthguard","tgplus","TruthGuard Plus",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:4.99,yearly:49.70},priceStatus:"approved",proposalPeriods:[],limits:{checksPerMonth:150},features:["150 checks/month","Live web evidence","Source reliability notes","Manipulation/bias signals","History"],configurationNotes:["Yearly price is approved at $49.70 USD\/year (monthly price × 12 × 0.83)."]}),
-  plan("truthguard","tgpro","TruthGuard Pro",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:14.99,yearly:149.30},priceStatus:"approved",proposalPeriods:[],limits:{checksPerMonth:1000},features:["1,000 checks/month","Deep evidence sweep","More sources","Claim breakdown for long articles/posts","Export-ready summaries","Priority processing"],configurationNotes:["Yearly price is approved at $149.30 USD/year (monthly price × 12 × 0.83)."]}),
-  plan("truthguard","tgteam","TruthGuard Team",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:49.99,yearly:497.90},priceStatus:"approved",proposalPeriods:[],limits:{checksPerMonth:"fair-use unlimited"},features:["Fair-use unlimited","Pro features","Shared organization history","Priority support"],configurationNotes:["Yearly price is approved at $497.90 USD\/year (monthly price × 12 × 0.83)."]})
-];
 
-const frontierPlans = [
-  plan("frontier","frontierexplorer","Frontier Explorer",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:14.99,yearly:149.30},features:["Advanced AI experimentation","Structured research","Emerging capability workflows","Prototype workspace","Research history"]}),
-  plan("frontier","frontierpro","Frontier Pro",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:49.99,yearly:497.90},features:["Everything in Frontier Explorer","Deep research","Knowledge graphs","Semantic file search","Project workspaces","AI-generated reports","Advanced model experimentation","Multimodal reasoning"]}),
-  plan("frontier","frontierenterprise","Frontier Enterprise",{billingPeriods:["monthly"],basePlans:["monthly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:199.99},features:["Everything in Frontier Pro","AI coding workspace","Evaluation laboratory","Provider/model routing experiments","Priority processing","Advanced project controls","Enterprise research workflows"],configurationNotes:["Starts at $199.99/month; custom enterprise arrangements can be handled separately."]})
-];
 
-const lifeMathisPlans = [
-  plan("life-mathis","lifemathisfree","AI Life Mathis Free",{productId:null,productType:"free",recurring:false,billingPeriods:["free"],price:{free:0},playEligible:false,limits:{conversationsPerMonth:10},features:["10 conversations/month","Structured guidance","Grounded Life Mathis knowledge"]}),
-  plan("life-mathis","lmstandard","Life Mathis Standard",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:19.99,yearly:199.10},priceStatus:"approved",limits:{conversationsPerMonth:300},features:["300 conversations/month","Structured guidance","Deep Life Analysis","Voice notes","Spoken replies","Saved insights","Full history","Multi-perspective answers"],configurationNotes:["Monthly base plan ID: monthly. Yearly base plan ID: yearly."]}),
-  plan("life-mathis","lmultimate","Life Mathis Ultimate",{billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],offerId:"trial-3d",trialDays:3,trialEligible:true,playEligible:true,price:{monthly:49.99,yearly:497.90},priceStatus:"approved",limits:{conversationsPerMonth:"fair-use unlimited"},features:["Fair-use unlimited","Unlimited Deep Life Analysis","Curated wisdom library","Super Wisdom","Life coaching plans","Priority processing/support"],configurationNotes:["Monthly base plan ID: monthly. Yearly base plan ID: yearly."]})
-];
 
 const creditPlans = [
-  plan("credits","credit100","100 Credits",{productId:"credit100",billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],playEligible:true,price:{monthly:11.99,yearly:119.42},productType:"subs",recurring:true,features:["100 credits per month","1,200 credits per year on the yearly plan"],entitlements:["credit:100"],configurationNotes:["Google Play subscription ID is credit100 with auto-renewing monthly and yearly base plans.","Yearly price = monthly price x 12 x 0.83 and grants 12x the monthly credits each yearly cycle.","Legacy weekly base plans stay in Play for existing subscribers but are no longer sold."]}),
-  plan("credits","credit250","250 Credits",{productId:"credit250",billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],playEligible:true,price:{monthly:24.99,yearly:248.90},productType:"subs",recurring:true,features:["250 credits per month","3,000 credits per year on the yearly plan"],entitlements:["credit:250"],configurationNotes:["Google Play subscription ID is credit250 with auto-renewing monthly and yearly base plans.","Yearly price = monthly price x 12 x 0.83 and grants 12x the monthly credits each yearly cycle.","Legacy weekly base plans stay in Play for existing subscribers but are no longer sold."]}),
-  plan("credits","credit500","500 Credits",{productId:"credit500",billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],playEligible:true,price:{monthly:44.99,yearly:448.10},productType:"subs",recurring:true,features:["500 credits per month","6,000 credits per year on the yearly plan"],entitlements:["credit:500"],configurationNotes:["Google Play subscription ID is credit500 with auto-renewing monthly and yearly base plans.","Yearly price = monthly price x 12 x 0.83 and grants 12x the monthly credits each yearly cycle.","Legacy weekly base plans stay in Play for existing subscribers but are no longer sold."]}),
-  plan("credits","credit1000","1,000 Credits",{productId:"credit1000",billingPeriods:["monthly","yearly"],basePlans:["monthly","yearly"],playEligible:true,price:{monthly:79.99,yearly:796.70},productType:"subs",recurring:true,features:["1,000 credits per month","12,000 credits per year on the yearly plan"],entitlements:["credit:1000"],configurationNotes:["Google Play subscription ID is credit1000 with auto-renewing monthly and yearly base plans.","Yearly price = monthly price x 12 x 0.83 and grants 12x the monthly credits each yearly cycle.","Legacy weekly base plans stay in Play for existing subscribers but are no longer sold."]})
+  plan("credits","credit100","100 Credits",{productId:"credit100",billingPeriods:["monthly"],basePlans:["monthly"],playEligible:true,price:{monthly:11.99},productType:"subs",recurring:true,features:["100 credits per month"],entitlements:["credit:100"],configurationNotes:["Google Play subscription ID is credit100 with one auto-renewing monthly base plan. Credit subscriptions are monthly only."]}),
+  plan("credits","credit250","250 Credits",{productId:"credit250",billingPeriods:["monthly"],basePlans:["monthly"],playEligible:true,price:{monthly:24.99},productType:"subs",recurring:true,features:["250 credits per month"],entitlements:["credit:250"],configurationNotes:["Google Play subscription ID is credit250 with one auto-renewing monthly base plan. Credit subscriptions are monthly only."]}),
+  plan("credits","credit500","500 Credits",{productId:"credit500",billingPeriods:["monthly"],basePlans:["monthly"],playEligible:true,price:{monthly:44.99},productType:"subs",recurring:true,features:["500 credits per month"],entitlements:["credit:500"],configurationNotes:["Google Play subscription ID is credit500 with one auto-renewing monthly base plan. Credit subscriptions are monthly only."]}),
+  plan("credits","credit1000","1,000 Credits",{productId:"credit1000",billingPeriods:["monthly"],basePlans:["monthly"],playEligible:true,price:{monthly:79.99},productType:"subs",recurring:true,features:["1,000 credits per month"],entitlements:["credit:1000"],configurationNotes:["Google Play subscription ID is credit1000 with one auto-renewing monthly base plan. Credit subscriptions are monthly only."]})
 ];
 
 export const COMMERCIAL_CATALOG = {
@@ -120,11 +92,14 @@ export const COMMERCIAL_CATALOG = {
     // Business add-ons are admin-managed in Firestore. Keep an explicit empty
     // canonical fallback so callers and validators have a stable section.
     businessAddOns: [],
-    companion: companionPlans,
-    learning: learningPlans,
-    truthGuard: truthGuardPlans,
-    lifeMathis: lifeMathisPlans,
-    frontier: frontierPlans,
+    // Companion, Learning, TruthGuard, Life Mathis and Frontier no longer
+    // sell plans: they run on the shared credit balance. Empty sections are
+    // kept so existing readers get a stable shape.
+    companion: [],
+    learning: [],
+    truthGuard: [],
+    lifeMathis: [],
+    frontier: [],
     credits: creditPlans
   }
 };

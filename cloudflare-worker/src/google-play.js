@@ -1,4 +1,19 @@
 import { COMMERCIAL_CATALOG, canonicalPlayMappings } from "./plan-catalog-native.js";
+
+// Only Business AI (monthly/yearly), Business add-ons and monthly credit
+// products are sold on Google Play. Retired consumer plans and yearly credit
+// plans can never be reintroduced through saved admin configuration.
+const RETIRED_PLAY_PRODUCT = /^(companion|learn|explorer|tgplus|tgpro|tgteam|truthguard|lifemathis|lmplus|lmpro|frontier)/;
+export function isSellablePlayProduct(p) {
+  const productId = String(p?.productId || "");
+  const module = String(p?.module || p?.product || "");
+  const period = String(p?.billingPeriod || p?.basePlanId || "");
+  if (RETIRED_PLAY_PRODUCT.test(productId)) return false;
+  if (["companion", "learning", "truthguard", "truthGuard", "lifeMathis", "lifemathis", "frontier"].includes(module)) return false;
+  if ((module === "credits" || productId.startsWith("credit")) && /year|annual/i.test(period)) return false;
+  return true;
+}
+
 const PACKAGE_NAME = "com.bqsqwad.ai.app";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const PLAY_BASE = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/" + PACKAGE_NAME;
@@ -69,7 +84,7 @@ export async function playCatalog(firestore, context) {
   ]);
   // Ignore stale/disabled projection rows. The canonical catalog fills missing pairs;
   // disabled cached rows must not suppress every valid Play product.
-  const configuredProducts = (Array.isArray(config?.products) ? config.products : []).filter(p => p && p.enabled === true && !(String(p.productId || "") === "companionbasic" && String(p.basePlanId || "") === "yearly"));
+  const configuredProducts = (Array.isArray(config?.products) ? config.products : []).filter(p => p && p.enabled === true && isSellablePlayProduct(p));
   const configuredPlanKeys = new Set(configuredProducts.map(p => String(p.planId || "") + "|" + String(p.basePlanId || "")));
   const storedCatalog = planConfig?.catalog;
   const hasStoredPlans = Object.values(storedCatalog?.sections || {}).some(rows => Array.isArray(rows) && rows.length > 0);
@@ -239,7 +254,7 @@ export async function verifyPlayPurchase(env, firestore, input) {
   ]);
   // Ignore stale/disabled projection rows. The canonical catalog fills missing pairs;
   // disabled cached rows must not suppress every valid Play product.
-  const configuredProducts = (Array.isArray(catalog?.products) ? catalog.products : []).filter(p => p && p.enabled === true && !(String(p.productId || "") === "companionbasic" && String(p.basePlanId || "") === "yearly"));
+  const configuredProducts = (Array.isArray(catalog?.products) ? catalog.products : []).filter(p => p && p.enabled === true && isSellablePlayProduct(p));
   const configuredPlanKeys = new Set(configuredProducts.map(p => String(p.planId || "") + "|" + String(p.basePlanId || "")));
   const storedCatalog = planCatalog?.catalog;
   const hasStoredPlans = Object.values(storedCatalog?.sections || {}).some(rows => Array.isArray(rows) && rows.length > 0);

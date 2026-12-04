@@ -772,7 +772,9 @@ private fun LivePlanCard(
     // Google Play caps a single product at US$999.99. With yearly = monthly x 12 x 0.83,
     // Business Starter, Basic and Standard fit under the cap and offer a yearly base plan.
     // Professional, Business and Enterprise stay Monthly only in the app.
-    val yearlyAllowed = !isBusinessPlan(plan) || businessPlanTierOrder(plan) <= 2
+    // Credit subscriptions are monthly only (auto-renewing); they never offer a yearly option.
+    val yearlyAllowed = !plan.module.equals("credits", ignoreCase = true) &&
+        (!isBusinessPlan(plan) || businessPlanTierOrder(plan) <= 2)
     val supportedPeriods = (if (plan.playEligible) {
         playEntries.mapNotNull { it.billingPeriod?.takeIf { period -> period in setOf("monthly", "yearly", "term") } }
             .distinct()

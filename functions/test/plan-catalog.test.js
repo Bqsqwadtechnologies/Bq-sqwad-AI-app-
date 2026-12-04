@@ -50,7 +50,7 @@ test("business add-ons are admin-managed and the canonical fallback is explicit"
   assert.match(source, /configured\.empty \? fallback : configured\.docs\.map/);
 });
 
-test("credit subscriptions use internal credit IDs with monthly and yearly base plans", () => {
+test("credit subscriptions use internal credit IDs with a monthly-only base plan", () => {
   const credits = COMMERCIAL_CATALOG.sections.credits;
   assert.deepEqual(
     credits.map(x => x.id),
@@ -58,9 +58,9 @@ test("credit subscriptions use internal credit IDs with monthly and yearly base 
   );
   for (const row of credits) {
     assert.equal(row.productId, row.id);
-    assert.deepEqual(row.basePlans, ["monthly", "yearly"]);
-    assert.ok(!row.basePlans.includes("weekly"));
-    assert.equal(row.price.yearly, Math.round(row.price.monthly * 12 * 0.83 * 100) / 100);
+    assert.deepEqual(row.basePlans, ["monthly"]);
+    assert.deepEqual(row.billingPeriods, ["monthly"]);
+    assert.equal(row.price.yearly, undefined);
     assert.equal(row.productType, "subs");
     assert.equal(row.recurring, true);
     assert.match(row.entitlements[0], /^credit:(100|250|500|1000)$/);
@@ -97,32 +97,10 @@ test("Business add-ons are not exposed as native Play products", () => {
 });
 
 
-test("Companion plans expose canonical pricing, trial and Play IDs", () => {
-  const plans = COMMERCIAL_CATALOG.sections.companion;
-  assert.deepEqual(plans.map(x => x.id), [
-    "companionfree","companionbasic","companionplus","companionpremium","companionultimate"
-  ]);
-  assert.equal(plans[0].price.free, 0);
-  for (const plan of plans.slice(1)) {
-    assert.equal(plan.playEligible, true);
-    assert.equal(plan.productId, plan.id);
-    assert.equal(plan.offerId, "trial-3d");
-    assert.equal(plan.trialDays, 3);
-    assert.equal(plan.trialEligible, true);
+test("Only Business AI and credits sell plans; retired consumer sections are empty", () => {
+  for (const section of ["companion", "learning", "truthGuard", "lifeMathis", "frontier"]) {
+    assert.deepEqual(COMMERCIAL_CATALOG.sections[section], [], section + " must not sell plans");
   }
-});
-
-test("Frontier Lab has separate entitlements and canonical Play mappings", () => {
-  const plans = COMMERCIAL_CATALOG.sections.frontier;
-  assert.deepEqual(plans.map(x => x.id), [
-    "frontierexplorer","frontierpro","frontierenterprise"
-  ]);
-  for (const plan of plans) {
-    assert.equal(plan.module, "frontier");
-    assert.equal(plan.playEligible, true);
-    assert.equal(plan.productId, plan.id);
-    assert.equal(plan.offerId, "trial-3d");
-    assert.equal(plan.trialDays, 3);
-    assert.equal(plan.trialEligible, true);
-  }
+  const modules = new Set(Object.values(COMMERCIAL_CATALOG.sections).flat().map(x => x.module));
+  for (const module of modules) assert.ok(["business", "business-addons", "credits"].includes(module), module);
 });
