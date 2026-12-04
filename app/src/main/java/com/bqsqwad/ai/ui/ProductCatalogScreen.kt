@@ -93,9 +93,7 @@ internal fun hasSelectedPlayPurchaseOffer(
 ): Boolean = when (productType) {
     ProductType.SUBS -> !selectedBasePlanId.isNullOrBlank() &&
         availableBasePlanIds.any {
-            it.equals(selectedBasePlanId, ignoreCase = true) ||
-            (selectedBasePlanId.equals("weekly", ignoreCase = true) && it.equals("weakly", ignoreCase = true)) ||
-            (selectedBasePlanId.equals("weakly", ignoreCase = true) && it.equals("weekly", ignoreCase = true))
+            it.equals(selectedBasePlanId, ignoreCase = true)
         }
     ProductType.INAPP -> hasOneTimeOffer
     else -> false
@@ -800,14 +798,12 @@ private fun LivePlanCard(
         playEntries.firstOrNull { it.productType == ProductType.INAPP }
             ?: playEntries.firstOrNull {
                 it.basePlanId.equals(selectedPeriod, true) ||
-                it.billingPeriod.equals(selectedPeriod, true) ||
-                (selectedPeriod.equals("weekly", true) && it.basePlanId.equals("weakly", true))
+                it.billingPeriod.equals(selectedPeriod, true)
             }
     } else {
         playEntries.firstOrNull {
             it.basePlanId.equals(selectedPeriod, true) ||
-            it.billingPeriod.equals(selectedPeriod, true) ||
-            (selectedPeriod.equals("weekly", true) && it.basePlanId.equals("weakly", true))
+            it.billingPeriod.equals(selectedPeriod, true)
         }
     }
     val selectedProduct = selectedEntry?.let { entry -> playProducts.firstOrNull { it.productId == entry.productId } }

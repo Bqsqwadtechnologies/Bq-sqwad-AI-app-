@@ -112,7 +112,9 @@ class WorkspaceApiClient {
         val user=FirebaseAuth.getInstance().currentUser ?: error("Sign in is required")
         val token=Tasks.await(user.getIdToken(false)).token ?: error("Authentication token unavailable")
         val statusAndRaw = try {
-            val c=(URL(baseUrl+path).openConnection() as HttpURLConnection).apply {
+            // Absolute website URLs (Google Play billing) bypass the app service origin.
+            val target = if (path.startsWith("https://")) path else baseUrl + path
+            val c=(URL(target).openConnection() as HttpURLConnection).apply {
                 requestMethod=method; connectTimeout=if (path.startsWith("/file-box")) 15000 else 6500; readTimeout=if (path == "/ai" || path == "/ai/stream" || path == "/ai/vision" || path == "/web-search") 120000 else if (path.startsWith("/file-box")) 45000 else 10000; doInput=true
                 if(method!="GET"){doOutput=true;setRequestProperty("Content-Type","application/json")}
                 setRequestProperty("Authorization","Bearer $token")
@@ -465,7 +467,8 @@ class WorkspaceApiClient {
 
     suspend fun plans():JSONObject = request("/plans","GET")
 
-    suspend fun playCatalog():JSONObject = request("/play/catalog","GET")
+    // Google Play billing is served by the website backend.
+    suspend fun playCatalog():JSONObject = request(ApiConfig.websiteBaseUrl + "/api/native/play-catalog","GET")
 
     suspend fun nativeCatalog():JSONObject = publicRequest("/native/catalog","GET", connectTimeoutMs=10000, readTimeoutMs=20000)
     suspend fun adminAccess():JSONObject = request("/admin/access","GET")
@@ -630,7 +633,7 @@ class WorkspaceApiClient {
     /** Monthly free allowances, server-side mode multipliers and Companion caps. */
     suspend fun consumerBillingStatus():JSONObject = request("/consumer/billing-status","GET")
 
-    suspend fun playSubscriptionManagement():JSONObject = request("/play/subscription-management","GET")
+    suspend fun playSubscriptionManagement():JSONObject = request(ApiConfig.websiteBaseUrl + "/api/native/play-subscription","GET")
 
     suspend fun usage(limit:Int=50):JSONObject = request("/usage?limit=" + limit.coerceIn(1,100),"GET")
 

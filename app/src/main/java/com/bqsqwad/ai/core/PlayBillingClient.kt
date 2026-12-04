@@ -49,6 +49,8 @@ class PlayBillingClient(
 ) : BillingClientStateListener {
 
     private val baseUrl = "${ApiConfig.baseUrl}"
+    // Google Play catalog, verification, acknowledgement and renewals run on the website backend.
+    private val billingBaseUrl = "${ApiConfig.websiteBaseUrl}"
     private val diagnosticsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val client = BillingClient.newBuilder(activity)
@@ -387,7 +389,7 @@ class PlayBillingClient(
                     onPurchaseState(PlayPurchaseState("catalog_failed", "Your account could not be verified. Sign in again, then refresh purchase options."))
                     return@runCatching
                 }
-                val catalogPath = if (catalogContext == "organization") "$baseUrl/play/catalog?context=organization" else "$baseUrl/play/catalog"
+                val catalogPath = if (catalogContext == "organization") "$billingBaseUrl/api/native/play-catalog?context=organization" else "$billingBaseUrl/api/native/play-catalog"
                 val connection = (URL(catalogPath).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 15000
@@ -547,7 +549,7 @@ class PlayBillingClient(
                     .put("offerId", "")
                     .put("obfuscatedAccountId", purchase.accountIdentifiers?.obfuscatedAccountId ?: "")
                 verifyWorkspaceId?.takeIf { it.isNotBlank() }?.let { payload.put("workspaceId", it) }
-                val connection = (URL("$baseUrl/play/verify").openConnection() as HttpURLConnection).apply {
+                val connection = (URL("$billingBaseUrl/api/native/billing").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000
                     readTimeout = 30000

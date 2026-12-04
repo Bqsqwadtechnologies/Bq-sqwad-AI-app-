@@ -50,7 +50,7 @@ test("business add-ons are admin-managed and the canonical fallback is explicit"
   assert.match(source, /configured\.empty \? fallback : configured\.docs\.map/);
 });
 
-test("credit subscriptions use internal credit IDs with weekly and monthly (and yearly) base plans", () => {
+test("credit subscriptions use internal credit IDs with monthly and yearly base plans", () => {
   const credits = COMMERCIAL_CATALOG.sections.credits;
   assert.deepEqual(
     credits.map(x => x.id),
@@ -58,9 +58,9 @@ test("credit subscriptions use internal credit IDs with weekly and monthly (and 
   );
   for (const row of credits) {
     assert.equal(row.productId, row.id);
-    assert.ok(row.billingPeriods.includes("weekly"));
-    assert.ok(row.basePlans.includes("weekly"));
-    assert.ok(row.billingPeriods.includes("monthly"));
+    assert.deepEqual(row.basePlans, ["monthly", "yearly"]);
+    assert.ok(!row.basePlans.includes("weekly"));
+    assert.equal(row.price.yearly, Math.round(row.price.monthly * 12 * 0.83 * 100) / 100);
     assert.equal(row.productType, "subs");
     assert.equal(row.recurring, true);
     assert.match(row.entitlements[0], /^credit:(100|250|500|1000)$/);
