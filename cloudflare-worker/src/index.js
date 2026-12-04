@@ -2083,12 +2083,18 @@ async function withSharedCreditCharge(user, capabilityName, action, modelRegistr
   }
 }
 
+export const RETIRED_CONSUMER_MODULES = new Set(["companion", "learning", "truthguard", "life-mathis", "lifematters", "frontier"]);
 export function isPublicCatalogPlan(x) {
   if (!x.visible || !x.active) return false;
   const id = String(x.id || "").toLowerCase();
   const name = String(x.name || "").toLowerCase();
   const module = String(x.module || "").toLowerCase();
-  const sharedCreditPack = new Set(["credit100", "credit250", "credit500", "credit1000"]).has(id);
+  // Consumer workspace plans (Companion, Learning, TruthGuard, Life Mathis,
+  // Frontier) are no longer sold: those features run on the free monthly
+  // allowance plus the shared credit balance. Their definitions and Play
+  // mappings stay in the catalog so renewals and old purchases still verify.
+  if (RETIRED_CONSUMER_MODULES.has(module)) return false;
+  const sharedCreditPack = new Set(["credit100", "credit250", "credit500", "credit1000", "addon_credits_25", "addon_credits_50", "addon_credits_100", "addon_credits_200", "addon_credits_500"]).has(id);
   const searchable = (id + " " + name + " " + module).replace(/[^a-z0-9]+/g, " ").trim();
   const featureSpecificLiveCredit =
     (searchable.includes("live") && searchable.includes("credit")) ||
@@ -6835,7 +6841,7 @@ export default {
 
       if (url.pathname === "/learning/catalog" && request.method === "GET") { const u=await verifyFirebaseUser(request); return json(await learningCatalog(u,env)); }
       if (url.pathname === "/learning/progress" && request.method === "GET") { const u=await verifyFirebaseUser(request); return json(await learningProgress(u.uid)); }
-      if (url.pathname === "/learning/session" && request.method === "POST") { const u=await verifyFirebaseUser(request); await requireConsent(u.uid); await capability(u.uid,"learning"); const b=await readBody(request); return json(await learningSession(env,u,b,chargeCredits,commitCredits,reverseCredits)); }
+      if (url.pathname === "/learning/session" && request.method === "POST") { const u=await verifyFirebaseUser(request); await requireConsent(u.uid); await capability(u.uid,"learning"); const b=await readBody(request); return json(await learningSession(env,u,b,chargeCredits,commitCredits,reverseCredits,{resolveTokenPricing,estimateTokenReservation,normalizeProviderUsage,calculateTokenCost,recordTokenUsage,settleCreditReservation})); }
 
       if (url.pathname === "/truthguard/catalog" && request.method === "GET") { const u=await verifyFirebaseUser(request); return json(await truthguardCatalog(u,env)); }
       if (url.pathname === "/truthguard/settings" && request.method === "GET") { const u=await verifyFirebaseUser(request); await capability(u.uid,"truth_guard"); return json(await truthguardSettings(u.uid)); }

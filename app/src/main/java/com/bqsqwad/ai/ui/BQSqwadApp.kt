@@ -1823,7 +1823,7 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                             onPrivacy = { featurePrivacy = currentWs },
                             onSettings = { featureSettings = currentWs },
                             onOpenAppSettings = { settings = true },
-                            onOpenPlans = { plansInitialSection = when (currentWs) { Workspace.BUSINESS -> "business"; Workspace.TRUTH_GUARD -> "truthguard"; else -> "all" }; plans = true },
+                            onOpenPlans = { plansInitialSection = when (currentWs) { Workspace.BUSINESS -> "business"; Workspace.TRUTH_GUARD -> "credits"; else -> "credits" }; plans = true },
                             onOpenCredits = { plansInitialSection = "credits"; plans = true },
                             onOpenMainChat = { workspace = null }
                         )

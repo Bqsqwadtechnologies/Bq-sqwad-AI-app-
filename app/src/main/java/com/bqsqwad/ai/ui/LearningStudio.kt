@@ -122,9 +122,19 @@ fun CompleteLearningStudioWorkspace(
     }
 
     val isAdminBypass = normalizedPlan == "admin-unlimited"
-    val isScholarPlus = normalizedPlan in setOf("learnscholar", "learnfamily", "learnschool") || isAdminBypass
-    val isFamilyPlus = normalizedPlan in setOf("learnfamily", "learnschool") || isAdminBypass
-    val isSchoolPlus = normalizedPlan == "learnschool" || isAdminBypass
+    // Learning no longer sells plans: every mode and tool is available, funded
+    // by the free monthly allowance first and then the shared credit balance.
+    val isScholarPlus = true
+    val isFamilyPlus = true
+    val isSchoolPlus = true
+    var learningCredits by remember { mutableStateOf<Double?>(null) }
+    var showTopupSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshKey) {
+        learningCredits = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WorkspaceApiClient().credits() }
+                .optDouble("available", 0.0)
+        }.getOrNull() ?: learningCredits
+    }
 
     val activePlan = plans.firstOrNull { it.id == normalizedPlan || it.id == activePlanId }
 
@@ -262,9 +272,12 @@ fun CompleteLearningStudioWorkspace(
                 refreshKey++
             }.onFailure {
                 error = when {
-                    it.message?.contains("plan_not_entitled") == true -> "Your Learning plan could not be verified. Please refresh."
-                    it.message?.contains("daily_capability_limit_reached") == true -> "You have used your 3 free Explorer lessons today. Upgrade to Scholar for unlimited lessons!"
-                    it.message?.contains("learning_feature_locked") == true -> "This premium learning feature is locked on your current plan."
+                    it.message?.contains("insufficient_credits") == true ||
+                        it.message?.contains("out_of_credits") == true ||
+                        it.message?.contains("402") == true -> {
+                        showTopupSheet = true
+                        "You've used this month's free Learning allowance. Top up credits to keep learning."
+                    }
                     else -> safeUserFacingIssue(it, "Learning Studio could not complete the session.")
                 }
             }
@@ -421,18 +434,24 @@ fun CompleteLearningStudioWorkspace(
                             BqLogo(36.dp)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            BqStatusBadge("Explorer (Free)")
+                            BqStatusBadge("Free monthly allowance")
                             BqStatusBadge("$lessonsCompleted completed")
                             BqStatusBadge("$quizzesCompleted quizzes")
                         }
+                        Text(
+                            "Credits: " + (learningCredits?.let { "%.2f".format(it) } ?: "…") +
+                                " · after the free allowance, lessons use credits based on length.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         OutlinedButton(
-                            onClick = { buyLearningPlan("learnscholar") },
+                            onClick = { showTopupSheet = true },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Upgrade to Scholar")
+                            Text("Top up credits")
                         }
                     }
                 }
@@ -498,7 +517,7 @@ fun CompleteLearningStudioWorkspace(
 
         // Dedicated Tools (Fully Interactive)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Plan Learning Tools", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Learning Tools", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Homework Help
                 item {
@@ -843,11 +862,19 @@ fun CompleteLearningStudioWorkspace(
 
         // Compliance & Disclaimer Footer
         Text(
-            "BQ Sqwad AI Learning Studio is powered by advanced educational AI. Curriculum explanations are tailored for structured comprehension and should be verified against school syllabus requirements.",
+            "BQ Sqwad AI Learning Studio is an AI study partner. Curriculum explanations are tailored for structured comprehension and should be verified against school syllabus requirements.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp)
+        )
+    }
+
+    if (showTopupSheet) {
+        CreditTopupBottomSheet(
+            onDismiss = { showTopupSheet = false },
+            userCredits = learningCredits,
+            onPurchaseCompleted = { refreshKey++ }
         )
     }
 }

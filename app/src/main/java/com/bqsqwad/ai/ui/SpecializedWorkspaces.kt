@@ -251,9 +251,13 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
             CreditTopupBottomSheet(
                 onDismiss = { showTopupSheet = false },
                 userCredits = userCredits,
-                onPurchaseStarted = {
-                    showTopupSheet = false
-                    onOpenPlans()
+                onPurchaseCompleted = {
+                    scope.launch {
+                        runCatching {
+                            val creds = withContext(Dispatchers.IO) { WorkspaceApiClient().credits() }
+                            userCredits = creds.optDouble("available", 0.0)
+                        }
+                    }
                 }
             )
         }

@@ -423,6 +423,21 @@ fun CompleteTruthGuardWorkspace(onOpenPlans: () -> Unit = {}, onOpenSettings: ()
             }
         }
     }
+
+    if (showTopupSheet) {
+        CreditTopupBottomSheet(
+            onDismiss = { showTopupSheet = false },
+            userCredits = userCredits,
+            onPurchaseCompleted = {
+                scope.launch {
+                    runCatching {
+                        val creds = withContext(Dispatchers.IO) { WorkspaceApiClient().credits() }
+                        userCredits = creds.optDouble("available", 0.0)
+                    }
+                }
+            }
+        )
+    }
 }
 
 @Composable

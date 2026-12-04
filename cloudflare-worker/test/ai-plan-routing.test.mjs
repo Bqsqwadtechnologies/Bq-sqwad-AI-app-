@@ -4,11 +4,12 @@ import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-test("TruthGuard Free has its own visible plan card and a five-check saved history list", async () => {
+test("TruthGuard no longer sells plan cards and keeps a five-check saved history list for free users", async () => {
   const ui = await read("../../app/src/main/java/com/bqsqwad/ai/ui/TruthGuardWorkspace.kt");
   const worker = await read("../src/index.js");
   const legacy = await read("../src/legacy-native.js");
-  assert.match(ui, /TruthGuardPlanStrip\(plans, activePlanId, isAdmin, onOpenPlans\)/);
+  assert.doesNotMatch(ui, /TruthGuardPlanStrip\(plans, activePlanId, isAdmin, onOpenPlans\)/);
+  assert.match(ui, /CreditTopupBottomSheet\(/);
   assert.match(ui, /activePlanId == "truthguardfree"/);
   assert.match(worker, /const historyLimit=catalog\.adminTestMode\?100:\(String\(catalog\.activePlanId\|\|""\)\.toLowerCase\(\)==="truthguardfree"\?5:100\)/);
   assert.match(legacy, /truthguardHistory\(uid,limit=100\)/);
@@ -25,19 +26,17 @@ test("TruthGuard website subscriptions unlock the app from verified server recor
   assert.match(legacy, /state==="active"&&webPlan&&Number\.isFinite\(expiry\)&&expiry>Date\.now\(\)/);
   assert.match(worker, /solutionSubs\/" \+ user\.uid \+ "__truthguard/);
   assert.match(worker, /expiry > Date\.now\(\)/);
-  assert.match(app, /Workspace\.TRUTH_GUARD -> "truthguard"/);
-  assert.match(catalog, /initialSection\.equals\("truthguard", ignoreCase = true\)/);
-  assert.match(catalog, /selectedCategory == "truthguard" && \(it\.price\.containsKey\("free"\)/);
+  assert.match(app, /Workspace\.TRUTH_GUARD -> "credits"/);
+  assert.match(catalog, /initialSection\.equals\("truthguard", ignoreCase = true\) -> "credits"/);
 });
 
-test("TruthGuard Deep Evidence Sweep is Pro or Team only and uses Tavily plus GPT-6 Luna", async () => {
+test("TruthGuard Deep Evidence Sweep stays server-gated for historical Pro or Team plans and uses Tavily plus GPT-6 Luna", async () => {
   const legacy = await read("../src/legacy-native.js");
   const ui = await read("../../app/src/main/java/com/bqsqwad/ai/ui/TruthGuardWorkspace.kt");
   assert.match(legacy, /deep=Boolean\(b\.deepResearch&&\(g\.adminTestMode\|\|\["tgpro","tgteam"\]\.includes\(plan\)\)\)/);
   assert.match(legacy, /callTavily\(env,claim,sourceLimit,deep\)/);
   assert.match(legacy, /primaryModelId:"gpt-6-luna",fallbackProviderIds:\[\]/);
-  assert.match(ui, /enabled = proOrHigher/);
-  assert.match(ui, /Deep Evidence Sweep requires TruthGuard Pro or Team/);
+  assert.match(ui, /Deep Evidence Sweep/);
 });
 
 test("Device Intelligence defaults to GPT-6 Luna in both capability and published model registry", async () => {

@@ -28,17 +28,49 @@ test("public catalog exposes shared credit packs and hides feature-specific cred
   }
 });
 
-test("public catalog keeps active visible workspace, free, and Contact Sales plans", () => {
+test("public catalog keeps Business plans and hides retired consumer workspace plans", () => {
   for (const plan of [
-    { id: "explorer", name: "Explorer", module: "learning", active: true, visible: true, price: { free: 0 } },
     { id: "businessenterprise", name: "Business Ultimate", module: "business", active: true, visible: true, contactSales: true },
-    { id: "bizstarter", name: "Business Starter", module: "business", active: true, visible: true },
-    { id: "companionpremium", name: "Companion Premium", module: "companion", active: true, visible: true }
+    { id: "bizstarter", name: "Business Starter", module: "business", active: true, visible: true }
   ]) {
     assert.equal(isPublicCatalogPlan(plan), true, JSON.stringify(plan));
   }
-  assert.equal(isPublicCatalogPlan({ id: "hidden", name: "Hidden plan", module: "learning", active: true, visible: false }), false);
-  assert.equal(isPublicCatalogPlan({ id: "inactive", name: "Inactive plan", module: "learning", active: false, visible: true }), false);
+  for (const plan of [
+    { id: "explorer", name: "Explorer", module: "learning", active: true, visible: true, price: { free: 0 } },
+    { id: "learnscholar", name: "Scholar", module: "learning", active: true, visible: true },
+    { id: "companionpremium", name: "Companion Premium", module: "companion", active: true, visible: true },
+    { id: "tgpro", name: "TruthGuard Pro", module: "truthguard", active: true, visible: true },
+    { id: "lmplus", name: "Life Mathis Plus", module: "life-mathis", active: true, visible: true },
+    { id: "frontierpro", name: "Frontier Pro", module: "frontier", active: true, visible: true }
+  ]) {
+    assert.equal(isPublicCatalogPlan(plan), false, JSON.stringify(plan));
+  }
+  assert.equal(isPublicCatalogPlan({ id: "hidden", name: "Hidden plan", module: "business", active: true, visible: false }), false);
+  assert.equal(isPublicCatalogPlan({ id: "inactive", name: "Inactive plan", module: "business", active: false, visible: true }), false);
+});
+
+test("public catalog exposes canonical one-time shared credit packs", () => {
+  for (const id of ["addon_credits_25", "addon_credits_50", "addon_credits_100", "addon_credits_200", "addon_credits_500"]) {
+    assert.equal(isPublicCatalogPlan({ id, name: id, module: "credits", active: true, visible: true, productType: "inapp" }), true, id);
+  }
+  for (const id of ["creditaddon25", "addon-credits-25"]) {
+    assert.equal(isPublicCatalogPlan({ id, name: id, module: "credits", active: true, visible: true, productType: "inapp" }), false, id);
+  }
+});
+
+test("Learning free allowance covers tokens first, then bills the overage", async () => {
+  const { applyLearningQuota, LEARNING_FREE_MONTHLY_TOKENS } = await import("../src/legacy-native.js");
+  const fresh = applyLearningQuota({ inputTokens: 400, outputTokens: 900 }, {});
+  assert.equal(fresh.billableInputTokens, 0);
+  assert.equal(fresh.billableOutputTokens, 0);
+  const crossing = applyLearningQuota({ inputTokens: 300, outputTokens: 800 }, { freeInputTokensUsed: 900, freeOutputTokensUsed: 1000 });
+  assert.equal(crossing.coveredInputTokens, 100);
+  assert.equal(crossing.billableInputTokens, 200);
+  assert.equal(crossing.coveredOutputTokens, 500);
+  assert.equal(crossing.billableOutputTokens, 300);
+  const spent = applyLearningQuota({ inputTokens: 10, outputTokens: 10 }, { freeInputTokensUsed: LEARNING_FREE_MONTHLY_TOKENS.input, freeOutputTokensUsed: LEARNING_FREE_MONTHLY_TOKENS.output });
+  assert.equal(spent.freeRemainingBefore, 0);
+  assert.equal(spent.billableInputTokens + spent.billableOutputTokens, 20);
 });
 
 test("/health is public and ok", async () => {
@@ -149,7 +181,7 @@ test("Worker fallback catalog exposes the canonical BQ Sqwad AI plans and shared
     assert.ok(ids.has(id), "fallback catalog is missing " + id);
   }
   for (const plan of plans) {
-    assert.match(String(plan.id || ""), /^[a-z0-9-]+$/);
+    assert.match(String(plan.id || ""), /^[a-z0-9_-]+$/);
   }
 });
 
@@ -161,7 +193,7 @@ test("Google Play catalog and verification share canonical fallback mappings", a
   assert.ok(result.products.length > 0);
   assert.ok(result.products.some(item => item.planId === "credit100" && item.productId === "credit100"));
   for (const item of result.products) {
-    assert.match(item.productId, /^[a-z0-9-]+$/);
+    assert.match(item.productId, /^[a-z0-9_-]+$/);
   }
 });
 

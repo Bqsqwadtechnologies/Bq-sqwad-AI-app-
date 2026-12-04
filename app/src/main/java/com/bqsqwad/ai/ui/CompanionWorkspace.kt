@@ -131,6 +131,14 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
     val inputBringIntoViewRequester = remember { BringIntoViewRequester() }
     var busy by remember { mutableStateOf(false) }
     var showTopupSheet by remember { mutableStateOf(false) }
+    var companionCredits by remember { mutableStateOf<Double?>(null) }
+    var creditsRefresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(creditsRefresh) {
+        companionCredits = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WorkspaceApiClient().credits() }
+                .optDouble("available", 0.0)
+        }.getOrNull() ?: companionCredits
+    }
     var memoryEnabled by remember { mutableStateOf(true) }
     var loadingAccess by remember { mutableStateOf(false) }
     var adminTestMode by remember { mutableStateOf(false) }
@@ -888,6 +896,22 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    // Two-sided balance: plan allowance above, shared credits here,
+                    // with a top-up that stays inside Companion.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = companionCredits?.let { "Credits: %.2f".format(it) } ?: "Credits: …",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { showTopupSheet = true }) { Text("Top up") }
+                    }
 
                     pastedAttachment?.let { pf ->
                         Surface(
@@ -1460,10 +1484,8 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
         if (showTopupSheet) {
             CreditTopupBottomSheet(
                 onDismiss = { showTopupSheet = false },
-                onPurchaseStarted = {
-                    showTopupSheet = false
-                    onOpenCredits()
-                }
+                userCredits = companionCredits,
+                onPurchaseCompleted = { creditsRefresh++ }
             )
         }
     }

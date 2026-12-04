@@ -264,7 +264,18 @@ export async function saveCompanionSettings(uid,b){const p={};for(const k of ["n
 
 export async function learningCatalog(user,env){const g=await gate(user,env,"explorer"),p=await section("learning"),a=await section("learningExamAddOns");return {ok:true,activePlanId:g.planId,cardVerified:g.cardVerified,plans:p.map(x=>({id:x.id,name:x.name,description:x.description||"",productId:x.productId||null,productType:x.productType||"subs",price:x.price||{},limits:x.limits||{},features:x.features||[],basePlans:x.basePlans||[],billingPeriods:x.billingPeriods||[],trialDays:x.trialDays||0,trialEligible:x.trialEligible===true,playEligible:x.playEligible===true})),examAddOns:a.map(x=>({id:x.id,name:x.name,price:x.price||{},playEligible:x.playEligible===true}))}}
 export async function learningProgress(uid){const a=await firestoreQuery("learningSessions",{filters:[{field:{fieldPath:"uid"},op:"EQUAL",value:{stringValue:uid}}],limit:200}),c=a.filter(x=>String(x.status||"completed")==="completed"),subjects={};for(const x of c){const s=String(x.subject||"General");subjects[s]=(subjects[s]||0)+1}return {ok:true,lessonsCompleted:c.length,quizzesCompleted:c.filter(x=>String(x.mode||"").toLowerCase()==="quiz").length,subjects,recent:c.slice(-20).reverse()}}
-export async function learningSession(env,user,b,charge,commit,reverse){const goal=clean(b.goal);if(!goal)throw new Error("learning_goal_required");const redirect=await workspaceScopeRedirect("learning",goal);if(redirect)return {ok:true,redirect};const g=await gate(user,env,"explorer"),plan=g.planId,mode=clean(b.mode||"Tutor",32).toLowerCase(),feature=clean(b.feature,40).toLowerCase();const scholar=["learnscholar","learnfamily","learnschool"].includes(plan),family=["learnfamily","learnschool"].includes(plan),school=plan==="learnschool";if(!g.adminTestMode){if(["exam","timed exam","timed_exam","past paper","past_paper"].includes(mode)&&!scholar)throw new Error("learning_feature_locked:exam_mode");const allowedFeatures={homework_help:scholar,live_teacher:scholar,worksheets:scholar,parent_dashboard:family,certificates:family,teacher_dashboard:school,classes:school};if(Object.prototype.hasOwnProperty.call(allowedFeatures,feature)&&!allowedFeatures[feature])throw new Error("learning_feature_locked:"+feature);if(plan==="explorer"){const today=new Date().toISOString().slice(0,10),rows=await firestoreQuery("learningSessions",{filters:[{field:{fieldPath:"uid"},op:"EQUAL",value:{stringValue:user.uid}}],limit:500}).catch(()=>[]).catch(()=>[]),used=rows.filter(item=>{const stamp=Date.parse(String(item.createdAt||""));return Number.isFinite(stamp)&&new Date(stamp).toISOString().slice(0,10)===today}).length;if(used>=3)throw new Error("daily_capability_limit_reached:learning");}}const normGoal=goal.toLowerCase().trim().replace(/\s+/g," ");
+// Learning Studio is no longer sold as a plan. Every mode and tool is open;
+// usage draws on the free monthly Learning allowance first (shared with the
+// website via userMonthlyQuotas/{uid}_{YYYY_MM}.learning) and then on the shared
+// credit balance at measured token prices. Historical paid Learning plans stay
+// covered until they lapse. Safety, scope redirects, caching and progress are
+// unchanged.
+export const LEARNING_FREE_MONTHLY_TOKENS={input:1000,output:1500};
+function learningQuotaMonthKey(date=new Date()){return date.getUTCFullYear()+"_"+String(date.getUTCMonth()+1).padStart(2,"0")}
+export function applyLearningQuota(usage,used){const freeIn=Math.max(0,LEARNING_FREE_MONTHLY_TOKENS.input-Number(used?.freeInputTokensUsed||0)),freeOut=Math.max(0,LEARNING_FREE_MONTHLY_TOKENS.output-Number(used?.freeOutputTokensUsed||0)),inTok=Math.max(0,Number(usage?.inputTokens||0)),outTok=Math.max(0,Number(usage?.outputTokens||0)),coveredIn=Math.min(inTok,freeIn),coveredOut=Math.min(outTok,freeOut);return {coveredInputTokens:coveredIn,coveredOutputTokens:coveredOut,billableInputTokens:inTok-coveredIn,billableOutputTokens:outTok-coveredOut,freeRemainingBefore:freeIn+freeOut}}
+async function readLearningQuota(uid){const path="userMonthlyQuotas/"+uid+"_"+learningQuotaMonthKey();const doc=await firestoreGet(path).catch(()=>null);return {path,doc,learning:doc?.learning||{}}}
+async function writeLearningQuota(uid,q,usage,applied){const now=new Date().toISOString(),cur=q.learning||{};await firestoreSet(q.path,{uid,month:learningQuotaMonthKey(),updatedAt:now,learning:{usedInputTokens:Number(cur.usedInputTokens||0)+Number(usage.inputTokens||0),usedOutputTokens:Number(cur.usedOutputTokens||0)+Number(usage.outputTokens||0),freeInputTokensUsed:Number(cur.freeInputTokensUsed||0)+applied.coveredInputTokens,freeOutputTokensUsed:Number(cur.freeOutputTokensUsed||0)+applied.coveredOutputTokens,updatedAt:now}}).catch(()=>null)}
+export async function learningSession(env,user,b,charge,commit,reverse,meter=null){const goal=clean(b.goal);if(!goal)throw new Error("learning_goal_required");const redirect=await workspaceScopeRedirect("learning",goal);if(redirect)return {ok:true,redirect};const g=await gate(user,env,"explorer"),plan=g.planId,mode=clean(b.mode||"Tutor",32).toLowerCase(),feature=clean(b.feature,40).toLowerCase();const legacyCovered=g.adminTestMode===true||["learnscholar","learnfamily","learnschool"].includes(plan);const normGoal=goal.toLowerCase().trim().replace(/\s+/g," ");
   const pastSessions=await firestoreQuery("learningSessions",{filters:[{field:{fieldPath:"uid"},op:"EQUAL",value:{stringValue:user.uid}}],limit:100}).catch(()=>[]);
   const cachedMatch=pastSessions.find(s=>{
     if(String(s.status||"completed")!=="completed")return false;
@@ -277,21 +288,51 @@ export async function learningSession(env,user,b,charge,commit,reverse){const go
   if(cachedMatch){
     return {ok:true,id:cachedMatch.id||crypto.randomUUID(),planId:plan,mode,subject:clean(b.subject||"General",80),text:cachedMatch.text||cachedMatch.answer||"",answer:cachedMatch.text||cachedMatch.answer||"",creditsCharged:0,cached:true};
   }
-  const r=await charge(user.uid,Number(b.creditCost||0),"learning_studio",user);try{let z;
-    z = await runProvider(env, { primaryProviderId: "openai", primaryModelId: "gpt-6-luna", fallbackProviderIds: [] }, {
-      message: goal,
-      system: [
+  const system=[
         "You are BQ Sqwad AI Learning Studio, a structured, age-appropriate learning tutor.",
         "Teach rather than merely answer. Use clear steps, examples, checks for understanding and concise practice.",
         "Never invent curriculum requirements, exam dates, marking schemes or school policies.",
         workspaceScopeSystemPrompt("learning"),
         "Mode: " + mode,
         "Subject: " + clean(b.subject || "General", 80),
-        "Plan: " + plan
-      ].join("\n")
+        feature ? "Tool: " + feature : ""
+      ].filter(Boolean).join("\n");
+  // Quota-first metering. While free allowance remains nothing is reserved, so
+  // a zero balance never blocks a free lesson; afterwards a small measured
+  // reservation is taken and settled to the real token price.
+  let quota=null,pricing=null,r={reservationId:null,amount:0};
+  if(!legacyCovered&&meter){
+    quota=await readLearningQuota(user.uid);
+    pricing=await meter.resolveTokenPricing("openai","gpt-6-luna","chat",{});
+    if(!pricing?.configured)throw Object.assign(new Error("token_pricing_not_configured"),{httpStatus:409,safeError:"provider_unavailable"});
+    const freeLeft=applyLearningQuota({inputTokens:0,outputTokens:0},quota.learning).freeRemainingBefore>0;
+    if(!freeLeft)r=await charge(user.uid,meter.estimateTokenReservation({message:goal,system,pricing}),"learning_tokens",user,{allowFractional:true});
+  }
+  try{let z;
+    z = await runProvider(env, { primaryProviderId: "openai", primaryModelId: "gpt-6-luna", fallbackProviderIds: [] }, {
+      message: goal,
+      system
     });
   const answer=String(z.text||"").trim();if(!answer)throw new Error("Learning Studio returned an empty response.");
-  const id=crypto.randomUUID();await firestoreCreate("learningSessions/"+id,{uid:user.uid,id,planId:plan,mode,subject:clean(b.subject||"General",80),goal,text:answer,answer,feature:feature||null,status:"completed",providerId:z.providerId||null,modelId:z.modelId||null,createdAt:new Date(),updatedAt:new Date()});await commit(user.uid,r.reservationId,z.providerId||"learning_studio");return {ok:true,id,planId:plan,mode,subject:clean(b.subject||"General",80),text:answer,answer,creditsCharged:r.amount||0}}catch(e){await reverse(user.uid,r.reservationId);throw e}}
+  const id=crypto.randomUUID();await firestoreCreate("learningSessions/"+id,{uid:user.uid,id,planId:plan,mode,subject:clean(b.subject||"General",80),goal,text:answer,answer,feature:feature||null,status:"completed",providerId:z.providerId||null,modelId:z.modelId||null,createdAt:new Date(),updatedAt:new Date()});let creditsCharged=0;
+  if(quota&&meter){
+    const usage=meter.normalizeProviderUsage(z.providerId||"openai",z.usage||{});
+    const applied=applyLearningQuota(usage,quota.learning);
+    await writeLearningQuota(user.uid,quota,usage,applied);
+    const billableUsage={...usage,inputTokens:applied.billableInputTokens,outputTokens:applied.billableOutputTokens,cachedInputTokens:Math.min(Number(usage.cachedInputTokens||0),applied.billableInputTokens),reasoningTokens:0,normalOutputTokens:applied.billableOutputTokens};
+    const calc=meter.calculateTokenCost({usage:billableUsage,pricing,creditReferenceValueUsd:pricing.creditReferenceValueUsd,multiplier:pricing.customerMultiplier});
+    const due=applied.billableInputTokens+applied.billableOutputTokens>0?Number(calc.customerCredits||0):0;
+    if(r.reservationId){const settled=await meter.settleCreditReservation(user.uid,r.reservationId,due,z.providerId||"openai");creditsCharged=Number(settled?.amount||0)}
+    else if(due>0){
+      // This lesson crossed the end of the free allowance: charge the overage.
+      // If the balance can't cover it, the lesson started inside the allowance
+      // and is honoured rather than lost.
+      const extra=await charge(user.uid,due,"learning_tokens",user,{allowFractional:true}).catch(()=>null);
+      if(extra?.reservationId){await commit(user.uid,extra.reservationId,z.providerId||"learning_studio");creditsCharged=Number(extra.amount||0)}
+    }
+    await meter.recordTokenUsage({uid:user.uid,feature:"learning_studio",providerId:z.providerId||"openai",modelId:z.modelId||"gpt-6-luna",usage,pricing,calculation:calc,requestId:id,chargedCredits:creditsCharged,planCovered:false}).catch(()=>{});
+  }else if(r.reservationId){await commit(user.uid,r.reservationId,z.providerId||"learning_studio")}
+  return {ok:true,id,planId:plan,mode,subject:clean(b.subject||"General",80),text:answer,answer,creditsCharged,billing:legacyCovered?"covered":"metered"}}catch(e){await reverse(user.uid,r.reservationId);throw e}}
 
 export async function truthguardCatalog(user,env){const g=await gate(user,env,"truthguardfree"),p=await section("truthguard"),s=await firestoreGet("truthGuardSettings/"+user.uid);return {ok:true,activePlanId:g.planId,adminTestMode:g.adminTestMode,cardVerified:g.cardVerified,settings:s||{showSources:true,showReliability:true,conservativeVerdicts:true,saveHistory:true,defaultDeepResearch:false},plans:p.map(x=>({id:x.id,name:x.name,description:x.description||"",productId:x.productId||null,productType:x.productType||"subs",price:x.price||{},features:x.features||[],limits:x.limits||{},basePlans:x.basePlans||[],billingPeriods:x.billingPeriods||[],trialDays:x.trialDays||0,trialEligible:x.trialEligible!==false,playEligible:x.playEligible===true}))}}
 export async function truthguardSettings(uid){return {ok:true,settings:await firestoreGet("truthGuardSettings/"+uid)||{showSources:true,showReliability:true,conservativeVerdicts:true,saveHistory:true,defaultDeepResearch:false}}}

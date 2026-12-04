@@ -120,7 +120,7 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
     var offline by remember { mutableStateOf(false) }
     var plans by remember { mutableStateOf(emptyList<LivePlan>()) }
     var planSearch by remember { mutableStateOf("") }
-    var selectedCategory by remember(initialSection) { mutableStateOf(when { initialSection.equals("credits", ignoreCase = true) -> "credits"; initialSection.equals("business", ignoreCase = true) -> "business"; initialSection.equals("truthguard", ignoreCase = true) -> "truthguard"; else -> "all" }) }
+    var selectedCategory by remember(initialSection) { mutableStateOf(when { initialSection.equals("credits", ignoreCase = true) -> "credits"; initialSection.equals("business", ignoreCase = true) -> "business"; initialSection.equals("truthguard", ignoreCase = true) -> "credits"; else -> "all" }) }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = 0)
     var catalog by remember { mutableStateOf(emptyList<PlayCatalogEntry>()) }
     var features by remember { mutableStateOf(emptyList<CatalogFeature>()) }
@@ -304,10 +304,17 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
 
     // Customer plans come only from the live/cached server catalog. Add-ons and
     // capability-only products stay out of the general plan browser until configured.
+    // Consumer feature plans (Companion, Learning, TruthGuard, Life Mathis,
+    // Frontier) are retired: those features run on the shared credit balance.
+    // Business add-ons are only offered from the Business AI section.
+    val retiredConsumerModules = setOf("companion", "learning", "truthguard", "truth-guard", "frontier", "life-mathis", "lifemathis", "lifematters")
+    val businessAddonModules = setOf("business-addon", "business-addons")
     val customerPlanModules = plans.filter { plan ->
         val module = plan.module.lowercase(java.util.Locale.ROOT)
         module !in setOf("learning-capability") &&
-            !module.contains("capability")
+            !module.contains("capability") &&
+            module !in retiredConsumerModules &&
+            (selectedCategory == "business" || module !in businessAddonModules)
     }
     val creditPackOrder = orderCanonicalCreditPackIds(customerPlanModules.map { it.id })
     val creditPacks = customerPlanModules.filter { it.id in creditPackOrder }
@@ -317,8 +324,7 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
     val categorySpecs = listOf(
         Triple("business", "Business AI", setOf("business", "business-addon", "business-addons")),
         Triple("organization", "Organization Studio", setOf("organization", "organization-studio")),
-        Triple("data-analysis", "Data Analyst", setOf("data-analysis", "data-analyst")),
-        Triple("truthguard", "TruthGuard AI", setOf("truthguard"))
+        Triple("data-analysis", "Data Analyst", setOf("data-analysis", "data-analyst"))
     ).filter { spec -> nonCreditCustomerPlans.any { it.module.equalsAnyCatalogModule(spec.third) } }
     val normalizedSearch = planSearch.trim().lowercase(java.util.Locale.ROOT)
     val compactSearch = normalizedSearch.filter { it.isLetterOrDigit() }
@@ -856,9 +862,9 @@ private fun LivePlanCard(
         plan.priceNgn.entries
     }
     val fallbackUsd = selectedEntry?.priceUsd?.let { String.format(java.util.Locale.US, "$%,.2f", it) }
-        ?: plan.price[selectedPeriod]?.let { if (it.startsWith("$")) it else "3146it" }
-        ?: plan.price.values.firstOrNull()?.let { if (it.startsWith("$")) it else "3146it" }
-        ?: "bash.00"
+        ?: plan.price[selectedPeriod]?.let { if (it.startsWith("$")) it else "\$$it" }
+        ?: plan.price.values.firstOrNull()?.let { if (it.startsWith("$")) it else "\$$it" }
+        ?: "\$0.00"
     val priceText = when {
         isContactSales -> "Contact Sales"
         isFreePlan -> "Free"
