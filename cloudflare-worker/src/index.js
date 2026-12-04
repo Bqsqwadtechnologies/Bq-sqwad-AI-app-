@@ -3960,7 +3960,7 @@ export default {
           verifyFirebaseUser,
           json,
           price: async () => { await seedAdminPricingDefaults(); return featurePrice("team_member_message"); },
-          reserve: async (user, amount) => chargeCredits(user.uid, amount, "team_member_message", user, { allowFractional: true }),
+          reserve: async (user, amount) => chargeCredits(user.uid, amount, "team_member_message", user, { allowFractional: true, requireFull: true }),
           commit: async (uid, reservationId) => commitCredits(uid, reservationId, "internal"),
           reverse: async (uid, reservationId) => reverseCredits(uid, reservationId),
           personalCharge: async (user, amount) => {

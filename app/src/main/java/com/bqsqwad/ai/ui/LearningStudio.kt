@@ -31,7 +31,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bqsqwad.ai.core.ChatApiClient
 import com.bqsqwad.ai.core.WorkspaceApiClient
+import com.bqsqwad.ai.core.WorkspaceRedirectException
+import com.bqsqwad.ai.core.WorkspaceRedirectStore
 import com.bqsqwad.ai.core.copyToClipboard
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -207,42 +210,64 @@ fun CompleteLearningStudioWorkspace(
         isAnswerCached = false
         workspaceRedirect = null
 
+        // Learning Studio streams through the website /api/chat SSE route in
+        // "learning" mode, the same billed path as TruthGuard and Life Mathis:
+        // free monthly allowance first, then shared credits.
+        val lessonPrompt = buildString {
+            append("Learning Studio session\n")
+            append("Subject: ").append(subject).append('\n')
+            append("Mode: ").append(effectiveMode).append('\n')
+            if (!effectiveFeature.isNullOrBlank()) append("Tool: ").append(effectiveFeature).append('\n')
+            append('\n').append(input)
+        }
         scope.launch {
+            var streamed = ""
             runCatching {
-                WorkspaceApiClient().learningSession(effectiveMode, subject, input, effectiveFeature)
-            }.onSuccess { response ->
-                val redirect = response.optJSONObject("redirect")
-                if (redirect != null) {
-                    workspaceRedirect = redirect
+                ChatApiClient().streamMessage(
+                    message = lessonPrompt,
+                    capability = "learning",
+                    onDelta = { token ->
+                        streamed += token
+                        answer = streamed
+                    },
+                    onReplace = { replacement ->
+                        streamed = replacement
+                        answer = replacement
+                    }
+                )
+            }.onSuccess { reply ->
+                val learningAnswer = reply.text.ifBlank { streamed }.trim()
+                if (learningAnswer.isBlank()) {
+                    error = "Learning Studio returned an empty response. Please retry."
                     answer = null
                 } else {
-                    workspaceRedirect = null
-                    val learningAnswer = response.optString("text").ifBlank { response.optString("answer") }
-                    if (learningAnswer.isBlank()) {
-                        error = "Learning Studio returned an empty response. Please retry."
-                        answer = null
-                    } else {
-                        answer = learningAnswer
-                        isAnswerCached = response.optBoolean("cached", false)
-                        if (input.isNotBlank() && !isAnswerCached) {
-                            scope.launch {
-                                runCatching {
-                                    WorkspaceApiClient().submitTrainingContribution(input, learningAnswer, "learning_studio", false)
-                                }
-                            }
+                    answer = learningAnswer
+                    scope.launch {
+                        runCatching {
+                            WorkspaceApiClient().submitTrainingContribution(input, learningAnswer, "learning_studio", false)
                         }
                     }
                 }
                 refreshKey++
             }.onFailure {
-                error = when {
-                    it.message?.contains("insufficient_credits") == true ||
-                        it.message?.contains("out_of_credits") == true ||
-                        it.message?.contains("402") == true -> {
-                        showTopupSheet = true
-                        "You've used this month's free Learning allowance. Top up credits to keep learning."
+                if (it is WorkspaceRedirectException) {
+                    workspaceRedirect = WorkspaceRedirectStore.redirect.value
+                    WorkspaceRedirectStore.clear()
+                    answer = null
+                } else {
+                    val raw = it.message.orEmpty()
+                    error = when {
+                        raw.contains("INSUFFICIENT_CREDITS", ignoreCase = true) ||
+                            raw.contains("insufficient_credits", ignoreCase = true) ||
+                            raw.contains("out_of_credits", ignoreCase = true) ||
+                            raw.contains("COMPANION_LIMIT_REACHED", ignoreCase = true) ||
+                            raw.contains("402") -> {
+                            showTopupSheet = true
+                            "You've used this month's free Learning allowance. Top up credits to keep learning."
+                        }
+                        else -> safeUserFacingIssue(it, "Learning Studio could not complete the session. Please retry.")
                     }
-                    else -> safeUserFacingIssue(it, "Learning Studio could not complete the session.")
+                    if (streamed.isBlank()) answer = null
                 }
             }
             busy = false

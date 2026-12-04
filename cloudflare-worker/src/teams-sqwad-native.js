@@ -880,18 +880,115 @@ export async function teamsListMessages(user, body) {
   return { messages };
 }
 
-/** Member message only — no AI, no credits. */
+// ---------------------------------------------------------------------------
+// Team Chat member-message pricing (credits). Exact fractional rates:
+//   text  0.00003 per line (minimum one line when text is present)
+//   audio 0.00001 per started 30 seconds
+//   image 0.00002 per photo
+//   video 0.00003 per started minute
+//   file  0.00004 per document
+// ---------------------------------------------------------------------------
+export const TEAM_MESSAGE_RATES = Object.freeze({
+  textLine: 0.00003,
+  audioPer30s: 0.00001,
+  image: 0.00002,
+  videoPerMinute: 0.00003,
+  file: 0.00004,
+});
+const MAX_TEAM_ATTACHMENTS = 6;
+const MAX_MEDIA_DURATION_SEC = 30 * 60;
+
+export function calculateTeamMessagePrice({ text = "", attachments = [] } = {}) {
+  let price = 0;
+  const trimmed = String(text || "").trim();
+  if (trimmed.length > 0) {
+    const lineCount = Math.max(1, trimmed.split(/\r\n|\r|\n/).length);
+    price += lineCount * TEAM_MESSAGE_RATES.textLine;
+  }
+  for (const att of Array.isArray(attachments) ? attachments : []) {
+    const mime = String(att?.mimeType || "").toLowerCase();
+    const duration = Number(att?.durationSec);
+    if (mime.startsWith("audio/")) {
+      const seconds = Number.isFinite(duration) && duration > 0 ? duration : 30;
+      price += Math.max(1, Math.ceil(seconds / 30)) * TEAM_MESSAGE_RATES.audioPer30s;
+    } else if (mime.startsWith("image/")) {
+      price += TEAM_MESSAGE_RATES.image;
+    } else if (mime.startsWith("video/")) {
+      const seconds = Number.isFinite(duration) && duration > 0 ? duration : 60;
+      price += Math.max(1, Math.ceil(seconds / 60)) * TEAM_MESSAGE_RATES.videoPerMinute;
+    } else {
+      price += TEAM_MESSAGE_RATES.file;
+    }
+  }
+  return Math.round(price * 100000) / 100000;
+}
+
+/**
+ * Accept only attachments the sender uploaded to their own Firebase Storage
+ * upload folder. Anything else (foreign URLs, other users' files, unknown
+ * shapes) is rejected so a message cannot smuggle arbitrary links or objects.
+ */
+export function sanitizeTeamAttachments(raw, uid) {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) {
+    const err = new Error("Attachments must be a list.");
+    err.httpStatus = 400; err.safeError = "attachment_invalid";
+    throw err;
+  }
+  if (raw.length > MAX_TEAM_ATTACHMENTS) {
+    const err = new Error("Send up to " + MAX_TEAM_ATTACHMENTS + " attachments per message.");
+    err.httpStatus = 400; err.safeError = "attachment_count_invalid";
+    throw err;
+  }
+  const ownPrefix = "users/" + uid + "/uploads/";
+  return raw.map((att) => {
+    const url = str(att?.url);
+    let parsed;
+    try { parsed = new URL(url); } catch { parsed = null; }
+    const match = parsed && parsed.protocol === "https:" && parsed.hostname === "firebasestorage.googleapis.com"
+      ? parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/)
+      : null;
+    const objectPath = match ? decodeURIComponent(match[2]) : "";
+    if (!match || !/^bqsqwadai\.(firebasestorage\.app|appspot\.com)$/.test(match[1]) || !objectPath.startsWith(ownPrefix) || objectPath.includes("..")) {
+      const err = new Error("Attachments must be uploaded from this app before sending.");
+      err.httpStatus = 400; err.safeError = "attachment_invalid";
+      throw err;
+    }
+    const mimeType = str(att?.mimeType).toLowerCase().slice(0, 100);
+    if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mimeType)) {
+      const err = new Error("Attachment type is not supported.");
+      err.httpStatus = 400; err.safeError = "file_type_invalid";
+      throw err;
+    }
+    const duration = Number(att?.durationSec);
+    const clean = {
+      id: str(att?.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) || crypto.randomUUID().replace(/-/g, "").slice(0, 16),
+      name: str(att?.name).slice(0, 120) || (mimeType.startsWith("audio/") ? "Voice Note" : "Attachment"),
+      mimeType,
+      url,
+    };
+    const size = Number(att?.size);
+    if (Number.isFinite(size) && size > 0) clean.size = Math.min(Math.floor(size), 50 * 1024 * 1024);
+    if ((mimeType.startsWith("audio/") || mimeType.startsWith("video/")) && Number.isFinite(duration) && duration > 0) {
+      clean.durationSec = Math.min(MAX_MEDIA_DURATION_SEC, Math.round(duration * 10) / 10);
+    }
+    return clean;
+  });
+}
+
+/** Member message only — no AI. Charged at the exact Team Chat rates above. */
 export async function teamsPostMessage(user, body, billing = {}) {
   const teamId = str(body?.teamId);
   const projectId = str(body?.projectId);
   const text = str(body?.text).slice(0, 20000);
-  if (!text.trim()) {
+  const attachments = sanitizeTeamAttachments(body?.attachments, user.uid);
+  if (!text.trim() && attachments.length === 0) {
     const err = new Error("Message cannot be empty.");
     err.httpStatus = 400;
     throw err;
   }
   const { team, member } = await requireActiveMember(user, teamId, "member");
-  const price = typeof billing.price === "function" ? Math.max(0, Number(await billing.price()) || 0) : 0;
+  const price = calculateTeamMessagePrice({ text, attachments });
   let reservation = null;
   if (price > 0) {
     if (typeof billing.reserve !== "function" || typeof billing.commit !== "function") {
@@ -908,7 +1005,7 @@ export async function teamsPostMessage(user, body, billing = {}) {
     authorUid: user.uid,
     authorName: member.displayName,
     text,
-    attachments: Array.isArray(body?.attachments) ? body.attachments : [],
+    attachments,
     createdAt: ts,
     memberMessagePriceCredits: price,
     creditsCharged: Number(reservation?.amount || 0),

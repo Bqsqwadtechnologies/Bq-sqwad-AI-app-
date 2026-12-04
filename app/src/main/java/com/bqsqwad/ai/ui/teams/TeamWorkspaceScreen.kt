@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,6 +50,7 @@ data class TeamMessage(
     val text: String,
     val createdAt: String,
     val credits: Double? = null,
+    val attachments: List<TeamAttachment> = emptyList(),
 )
 
 data class TeamMemberRow(
@@ -160,6 +163,52 @@ fun TeamWorkspaceScreen(
     var aiBusy by remember { mutableStateOf(false) }
     var aiBillingSource by remember { mutableStateOf("personal") }
     var error by remember { mutableStateOf<String?>(null) }
+    val voiceRecorder = remember { TeamVoiceRecorder(context) }
+    var recordingVoice by remember { mutableStateOf(false) }
+    var recordSeconds by remember { mutableStateOf(0.0) }
+    var pendingVoice by remember { mutableStateOf<Pair<java.io.File, Double>?>(null) }
+    var showTeamTopup by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceRecorder.cancel()
+            pendingVoice?.first?.delete()
+        }
+    }
+    LaunchedEffect(recordingVoice) {
+        while (recordingVoice) {
+            recordSeconds = voiceRecorder.elapsedSeconds()
+            if (recordSeconds >= TeamVoiceRecorder.MAX_SECONDS) {
+                pendingVoice = voiceRecorder.stop()
+                recordingVoice = false
+            }
+            kotlinx.coroutines.delay(250)
+        }
+    }
+    fun teamSendError(e: Exception): String {
+        val raw = e.message.orEmpty()
+        return if (raw.contains("out_of_credits", true) || raw.contains("insufficient", true) || raw.contains("402")) {
+            showTeamTopup = true
+            "You don't have enough credits to send this message. Top up to keep chatting."
+        } else {
+            raw.ifBlank { "Message could not be sent. Please retry." }
+        }
+    }
+    val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            runCatching { voiceRecorder.start(); recordSeconds = 0.0; recordingVoice = true }
+                .onFailure { error = it.message }
+        } else {
+            error = "Microphone access is needed to record a voice note."
+        }
+    }
+    if (showTeamTopup) {
+        com.bqsqwad.ai.ui.CreditTopupBottomSheet(
+            onDismiss = { showTeamTopup = false },
+            onPurchaseCompleted = { showTeamTopup = false; refreshCounter++ },
+        )
+    }
     var selectedTab by remember { mutableStateOf(0) } // 0: Chat, 1: Plan Box, 2: Tasks, 3: BQ Codron
     var plans by remember { mutableStateOf<List<TeamPlanItem>>(emptyList()) }
     var plansLoading by remember { mutableStateOf(false) }
@@ -641,10 +690,25 @@ fun TeamWorkspaceScreen(
                                             }
                                         }
                                     }
-                                    Text(m.text, style = MaterialTheme.typography.bodyMedium)
+                                    if (m.text.isNotBlank()) {
+                                        Text(m.text, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    m.attachments.forEach { attachment ->
+                                        if (attachment.isAudio) {
+                                            VoiceNoteBubble(attachment, Modifier.padding(top = 4.dp))
+                                        } else {
+                                            Text(
+                                                "📎 " + attachment.name,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                     if (m.credits != null && m.credits > 0) {
                                         Text(
-                                            String.format("%.4f credits", m.credits),
+                                            String.format(java.util.Locale.US, "%.5f credits", m.credits),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -670,6 +734,62 @@ fun TeamWorkspaceScreen(
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         error?.let { err ->
                             Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (recordingVoice) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
+                                Text("Recording " + formatVoiceDuration(recordSeconds), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { voiceRecorder.cancel(); recordingVoice = false }) { Text("Cancel", maxLines = 1) }
+                                FilledTonalButton(onClick = {
+                                    pendingVoice = voiceRecorder.stop()
+                                    recordingVoice = false
+                                    if (pendingVoice == null) error = "That voice note was too short. Hold on a little longer."
+                                }) { Text("Stop", maxLines = 1) }
+                            }
+                        }
+                        pendingVoice?.let { (voiceFile, voiceSeconds) ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    "Voice note · " + formatVoiceDuration(voiceSeconds) + " · " +
+                                        String.format(java.util.Locale.US, "%.5f credits", TeamMessagePricing.voicePrice(voiceSeconds)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                TextButton(onClick = { voiceFile.delete(); pendingVoice = null }, enabled = !busy) { Text("Discard", maxLines = 1) }
+                                Button(
+                                    onClick = {
+                                        val tid = teamId ?: return@Button
+                                        val pid = projectId ?: return@Button
+                                        scope.launch {
+                                            busy = true
+                                            error = null
+                                            try {
+                                                val token = authTokenProvider() ?: error("Sign in required")
+                                                val attachment = uploadTeamVoiceNote(voiceFile, tid, voiceSeconds)
+                                                apiPost(
+                                                    baseUrl, token, "/native/teams/post-message",
+                                                    JSONObject()
+                                                        .put("teamId", tid)
+                                                        .put("projectId", pid)
+                                                        .put("text", "")
+                                                        .put("attachments", org.json.JSONArray().put(attachment)),
+                                                )
+                                                voiceFile.delete()
+                                                pendingVoice = null
+                                                refreshMessages(tid, pid)
+                                            } catch (e: Exception) {
+                                                error = teamSendError(e)
+                                            } finally {
+                                                busy = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !busy && teamId != null && projectId != null,
+                                ) { Text("Send", maxLines = 1) }
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
@@ -700,7 +820,7 @@ fun TeamWorkspaceScreen(
                                             text = ""
                                             refreshMessages(tid, pid)
                                         } catch (e: Exception) {
-                                            error = e.message
+                                            error = teamSendError(e)
                                         } finally {
                                             busy = false
                                         }
@@ -709,6 +829,23 @@ fun TeamWorkspaceScreen(
                                 enabled = !busy && !aiBusy && text.isNotBlank(),
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (recordingVoice || pendingVoice != null) return@IconButton
+                                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        context, android.Manifest.permission.RECORD_AUDIO
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        runCatching { voiceRecorder.start(); recordSeconds = 0.0; recordingVoice = true }
+                                            .onFailure { error = it.message }
+                                    } else {
+                                        micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                                    }
+                                },
+                                enabled = !busy && !recordingVoice && pendingVoice == null && teamId != null,
+                            ) {
+                                Icon(Icons.Default.Mic, contentDescription = "Record voice note")
                             }
                             TextButton(onClick = { aiBillingSource = "team" }, enabled = !aiBusy) { Text(if (aiBillingSource == "team") "✓ Team credits" else "Team credits") }
                             TextButton(onClick = { aiBillingSource = "personal" }, enabled = !aiBusy) { Text(if (aiBillingSource == "personal") "✓ My credits" else "My credits") }
@@ -1549,7 +1686,12 @@ private fun parseMessages(arr: org.json.JSONArray?): List<TeamMessage> {
                     authorName = o.optString("authorName"),
                     text = o.optString("text"),
                     createdAt = o.optString("createdAt"),
-                    credits = if (o.has("credits")) o.optDouble("credits") else null,
+                    credits = when {
+                        o.has("credits") -> o.optDouble("credits")
+                        o.has("creditsCharged") -> o.optDouble("creditsCharged")
+                        else -> null
+                    },
+                    attachments = parseTeamAttachments(o.optJSONArray("attachments")),
                 )
             )
         }

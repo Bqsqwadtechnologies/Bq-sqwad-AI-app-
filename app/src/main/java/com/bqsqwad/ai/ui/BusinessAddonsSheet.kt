@@ -62,6 +62,9 @@ internal fun parseBusinessAddons(body: JSONObject): List<BusinessAddonRow> {
     }
 }
 
+internal const val BUSINESS_ADDON_PLAN_REQUIRED =
+    "An active Business subscription is required before adding workspace add-ons. Choose a Business plan first."
+
 internal fun addonPrice(details: ProductDetails?, basePlanId: String?): String? {
     if (details == null) return null
     details.oneTimePurchaseOfferDetailsList?.firstOrNull()?.formattedPrice?.let { return it }
@@ -80,12 +83,18 @@ internal fun addonPrice(details: ProductDetails?, basePlanId: String?): String? 
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BusinessAddonsSheet(workspaceId: String?, onDismiss: () -> Unit, onPurchased: () -> Unit = {}) {
+fun BusinessAddonsSheet(
+    workspaceId: String?,
+    onDismiss: () -> Unit,
+    onPurchased: () -> Unit = {},
+    onChooseBusinessPlan: () -> Unit = {}
+) {
     val activity = LocalContext.current as? Activity
     val api = remember { WorkspaceApiClient() }
     val scope = rememberCoroutineScope()
     var rows by remember { mutableStateOf<List<BusinessAddonRow>>(emptyList()) }
-    var accessGranted by remember { mutableStateOf(true) }
+    // Add-ons stay locked until the server confirms an active base Business plan.
+    var accessGranted by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
@@ -138,7 +147,23 @@ fun BusinessAddonsSheet(workspaceId: String?, onDismiss: () -> Unit, onPurchased
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (!accessGranted && !loading) {
-                Text("An active Business plan is required before add-ons can be added.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            BUSINESS_ADDON_PLAN_REQUIRED,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Button(
+                            onClick = { onDismiss(); onChooseBusinessPlan() },
+                            shape = RoundedCornerShape(8.dp)
+                        ) { Text("Choose a Business plan", maxLines = 1) }
+                    }
+                }
             }
             if (loading) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             rows.forEach { row ->
@@ -146,7 +171,7 @@ fun BusinessAddonsSheet(workspaceId: String?, onDismiss: () -> Unit, onPurchased
                 val price = addonPrice(details, row.basePlanId)
                 val owned = row.quantity > 0
                 val ownedSubscription = owned && row.productType == "subs"
-                val canBuy = billing != null && details != null && row.eligible && purchasing == null && row.productId != null && !ownedSubscription
+                val canBuy = accessGranted && billing != null && details != null && row.eligible && purchasing == null && row.productId != null && !ownedSubscription
                 Card(
                     Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -164,6 +189,11 @@ fun BusinessAddonsSheet(workspaceId: String?, onDismiss: () -> Unit, onPurchased
                         Spacer(Modifier.width(8.dp))
                         Button(
                             onClick = {
+                                if (!accessGranted) {
+                                    status = BUSINESS_ADDON_PLAN_REQUIRED
+                                    statusIsError = true
+                                    return@Button
+                                }
                                 if (!canBuy) return@Button
                                 purchasing = row.id
                                 status = null

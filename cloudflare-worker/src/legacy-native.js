@@ -31,6 +31,19 @@ function normalizeScopeWorkspace(value) {
   return aliases[key] || null;
 }
 
+// Metered consumer AI is defined in index.js and published on globalThis at
+// module load. If that binding is ever missing (partial deploy, import-order
+// change), resolve the same metered implementation from the module instead of
+// throwing a TypeError. Never fall back to an unmetered provider call.
+async function runMeteredConsumerAiSafe(env,user,options){
+  let fn=typeof globalThis.__bqRunMeteredConsumerAi==="function"?globalThis.__bqRunMeteredConsumerAi:null;
+  if(!fn){
+    try{const mod=await import("./index.js");if(typeof mod.runMeteredConsumerAi==="function"){fn=mod.runMeteredConsumerAi;globalThis.__bqRunMeteredConsumerAi=fn;}}catch{}
+  }
+  if(!fn)throw Object.assign(new Error("This feature is temporarily unavailable. Please try again shortly."),{httpStatus:503,safeError:"feature_temporarily_unavailable"});
+  return fn(env,user,options);
+}
+
 export function classifyWorkspaceScope(workspace, prompt) {
   const key = normalizeScopeWorkspace(workspace);
   if (!key) return { inScope: true };
@@ -237,7 +250,7 @@ export async function companionChat(env,user,b,charge,commit,reverse){
   const searchCharge=searchSources.length&&globalThis.__bqConsumerSearch?await globalThis.__bqConsumerSearch.reserve(env,user,searchSources,"companion"):{reservationId:null,amount:0};
   let result;
   try{
-    result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"companion",body:b,message:message.slice(0,Math.floor(COMPANION_CAPS.input*3.5)),system,clientKey:b.requestId,estimatedOutputTokens:COMPANION_CAPS.output,run:async()=>{
+    result=await runMeteredConsumerAiSafe(env,user,{feature:"companion",body:b,message:message.slice(0,Math.floor(COMPANION_CAPS.input*3.5)),system,clientKey:b.requestId,estimatedOutputTokens:COMPANION_CAPS.output,run:async()=>{
       const z=await runProvider(env,{primaryProviderId:"openai",primaryModelId:"gpt-6-luna",fallbackProviderIds:[]},{message:message.slice(0,Math.floor(COMPANION_CAPS.input*3.5)),system,maxOutputTokens:COMPANION_CAPS.output});
       if(!String(z.text||"").trim())throw new Error("Goodshina returned an empty response.");
       return z;
@@ -261,7 +274,7 @@ export async function companionCheckin(env,user,b,charge,commit,reverse){
   const requestedPersonality=clean(b.personality||"Warm",40);
   const personality=allowedPersonality.has(requestedPersonality)?requestedPersonality:"Warm";
   const system="You are Goodshina, the named AI companion inside BQ SQWAD AI. Give a brief reflective check-in prompt. "+workspaceScopeSystemPrompt("companion")+" Personality: "+personality+". Be supportive and respectful. Do not present yourself as a human.";
-  const result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"companion",body:{...b,mode:"standard"},message:p,system,clientKey:b.requestId,estimatedOutputTokens:400,run:async()=>{
+  const result=await runMeteredConsumerAiSafe(env,user,{feature:"companion",body:{...b,mode:"standard"},message:p,system,clientKey:b.requestId,estimatedOutputTokens:400,run:async()=>{
     const z=await runProvider(env,{primaryProviderId:"openai",primaryModelId:"gpt-6-luna",fallbackProviderIds:[]},{message:p,system,maxOutputTokens:COMPANION_CAPS.output});
     if(!String(z.text||"").trim())throw new Error("Goodshina returned an empty response.");
     return z;
@@ -312,7 +325,7 @@ export async function learningSession(env,user,b,charge,commit,reverse,meter=nul
   ].filter(Boolean).join("\n");
   // Learning Studio uses its own feature key and the shared monthly free
   // allowance (1,000 input / 1,500 output tokens) before credits.
-  const result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"learning_studio",body:{feature,mode:["exam","timed exam","past paper"].includes(mode)?"exam":"standard"},message:goal,system,clientKey:b.requestId,estimatedOutputTokens:1500});
+  const result=await runMeteredConsumerAiSafe(env,user,{feature:"learning_studio",body:{feature,mode:["exam","timed exam","past paper"].includes(mode)?"exam":"standard"},message:goal,system,clientKey:b.requestId,estimatedOutputTokens:1500});
   const answer=String(result.text||"").trim();if(!answer)throw new Error("Learning Studio returned an empty response.");
   const id=crypto.randomUUID();
   if(result.duplicate!==true){
@@ -353,7 +366,7 @@ export async function truthguardCheck(env,user,b,charge,commit,reverse){
       "Return a clear verdict (Verified True, Mostly True, Mixed, Mostly False, False, or Unverified), confidence score, plain-English explanation, and reasoning.",
       sources.length > 0 ? "Retrieved Web Evidence:\n" + evidence : evidence
     ].filter(Boolean).join("\n\n");
-    const result=await globalThis.__bqRunMeteredConsumerAi(env,user,{feature:"truth_guard",body:{...b,deepResearch:deep},message:claim,system,clientKey:b.requestId,estimatedOutputTokens:deep?2000:1000});
+    const result=await runMeteredConsumerAiSafe(env,user,{feature:"truth_guard",body:{...b,deepResearch:deep},message:claim,system,clientKey:b.requestId,estimatedOutputTokens:deep?2000:1000});
     const analysis=String(result.text||"").trim();if(!analysis)throw new Error("TruthGuard returned an empty analysis.");
     if(searchCharge.reservationId)await globalThis.__bqConsumerSearch.commit(user.uid,searchCharge.reservationId).catch(()=>{});
     const id=crypto.randomUUID();

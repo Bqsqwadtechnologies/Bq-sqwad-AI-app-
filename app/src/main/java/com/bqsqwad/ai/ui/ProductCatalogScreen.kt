@@ -44,6 +44,9 @@ import java.time.temporal.ChronoUnit
 
 private data class PlayCatalogEntry(val planId:String,val productId:String,val basePlanId:String?,val productType:String,val enabled:Boolean,val priceUsd:Double?,val billingPeriod:String?)
 private data class LivePlan(val id:String,val name:String,val module:String,val features:List<String>,val limits:Map<String,String>,val price:Map<String,String> = emptyMap(),val priceNgn:Map<String,String> = emptyMap(),val productId:String? = null,val basePlans:List<String> = emptyList(),val trialDays:Int = 0,val trialEligible:Boolean = false,val offerId:String? = null,val paymentChannel:String = "play",val playEligible:Boolean = false,val contactSales:Boolean = false,val popular:Boolean = false,val sortOrder:Int = 0)
+private fun isBusinessPlan(plan: LivePlan): Boolean =
+    plan.module.equals("business", ignoreCase = true) && businessPlanTierOrder(plan) < 100
+
 private fun businessPlanTierOrder(plan: LivePlan): Int {
     val key = (plan.id + " " + plan.name).lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
     return when {
@@ -768,12 +771,16 @@ private fun LivePlanCard(
     onContinueFree: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val supportedPeriods = if (plan.playEligible) {
+    // Google Play caps the price of a single product per country, so only
+    // Business Starter offers a yearly base plan. Every higher Business tier is
+    // Monthly only, even if an older server catalog still lists a yearly entry.
+    val yearlyAllowed = !isBusinessPlan(plan) || businessPlanTierOrder(plan) == 0
+    val supportedPeriods = (if (plan.playEligible) {
         playEntries.mapNotNull { it.billingPeriod?.takeIf { period -> period in setOf("monthly", "yearly", "term") } }
             .distinct()
     } else {
         plan.price.keys.filter { it in setOf("monthly", "yearly", "term") }
-    }
+    }).filter { it != "yearly" || yearlyAllowed }
     var selectedPeriod by remember(plan.id) { mutableStateOf("") }
     LaunchedEffect(plan.id, supportedPeriods) {
         if (selectedPeriod !in supportedPeriods) {

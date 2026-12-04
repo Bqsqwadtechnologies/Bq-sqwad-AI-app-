@@ -72,7 +72,8 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
         BusinessAddonsSheet(
             workspaceId = data.optString("workspaceId").takeIf { it.isNotBlank() },
             onDismiss = { addonsOpen = false },
-            onPurchased = { load() }
+            onPurchased = { load() },
+            onChooseBusinessPlan = onOpenPlans
         )
     }
     if (creditTopupOpen) {

@@ -50,10 +50,10 @@ test("dedicated workspace system prompts keep the model inside its job", () => {
 test("out-of-scope redirects are checked before shared-credit metering", async () => {
   const source = await readFile(new URL("../src/legacy-native.js", import.meta.url), "utf8");
   for (const [name, guard, charge] of [
-    ["learningSession", 'workspaceScopeRedirect("learning",goal)', '__bqRunMeteredConsumerAi('],
-    ["truthguardCheck", 'workspaceScopeRedirect("truthguard",claim)', '__bqRunMeteredConsumerAi('],
-    ["companionChat", 'workspaceScopeRedirect("companion", m)', '__bqRunMeteredConsumerAi('],
-    ["companionCheckin", 'workspaceScopeRedirect("companion", p)', '__bqRunMeteredConsumerAi(']
+    ["learningSession", 'workspaceScopeRedirect("learning",goal)', 'runMeteredConsumerAiSafe('],
+    ["truthguardCheck", 'workspaceScopeRedirect("truthguard",claim)', 'runMeteredConsumerAiSafe('],
+    ["companionChat", 'workspaceScopeRedirect("companion", m)', 'runMeteredConsumerAiSafe('],
+    ["companionCheckin", 'workspaceScopeRedirect("companion", p)', 'runMeteredConsumerAiSafe(']
   ]) {
     const start = source.indexOf("export async function " + name + "(");
     assert.notEqual(start, -1, name + " handler must exist");
