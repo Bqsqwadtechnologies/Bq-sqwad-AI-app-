@@ -197,7 +197,8 @@ fun BusinessAddonsSheet(
                                 if (!canBuy) return@Button
                                 purchasing = row.id
                                 status = null
-                                val result = billing!!.launchPurchase(row.productId!!, row.basePlanId)
+                                val productId = row.productId
+                                val result = if (productId.isNullOrBlank()) null else billing?.launchPurchase(productId, row.basePlanId)
                                 if (result == null || result.responseCode != BillingClient.BillingResponseCode.OK) purchasing = null
                             },
                             enabled = canBuy,

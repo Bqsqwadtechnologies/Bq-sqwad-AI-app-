@@ -521,7 +521,7 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
                                         onClick = {
                                             val url = playManagement?.optString("managementUrl").orEmpty()
                                             if (url.isNotBlank()) {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                                context.safeStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                                 status = "Your Play subscriptions page opened. Turn off auto-renewal there; your access remains until the paid period ends."
                                             }
                                         },
@@ -533,7 +533,7 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
                                     OutlinedButton(
                                         onClick = {
                                             val url = playManagement?.optString("paymentMethodManagementUrl").orEmpty()
-                                            if (url.isNotBlank()) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                            if (url.isNotBlank()) context.safeStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                         },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
@@ -610,7 +610,7 @@ fun ProductCatalogScreen(onBack:()->Unit, initialSection: String = "all") {
                                                             android.content.Intent.ACTION_VIEW,
                                                             android.net.Uri.parse("https://play.google.com/store/account/subscriptions?package=" + context.packageName)
                                                         )
-                                                        context.startActivity(playSubsIntent)
+                                                        context.safeStartActivity(playSubsIntent)
                                                     },
                                                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                                                 ) {
@@ -1226,10 +1226,10 @@ private fun ProductLoading(modifier: Modifier) {
 private fun parseFeatures(body:JSONObject):List<CatalogFeature>{
     val root=catalogPayload(body)
     val a=root.optJSONArray("features")?:root.optJSONObject("catalog")?.optJSONArray("features")?:JSONArray()
-    return List(a.length()){i -> val x=a.getJSONObject(i); CatalogFeature(x.optString("id"),x.optString("name"),x.optString("description"),x.optString("group"),x.optBoolean("comingSoon",false))}.filter{it.id.isNotBlank()}
+    return List(a.length()){i -> val x=a.optJSONObject(i) ?: JSONObject(); CatalogFeature(x.optString("id"),x.optString("name"),x.optString("description"),x.optString("group"),x.optBoolean("comingSoon",false))}.filter{it.id.isNotBlank()}
 }
 private fun parseBindings(body:JSONObject):List<FeatureBinding>{
     val root=catalogPayload(body)
     val a=root.optJSONArray("bindings")?:root.optJSONObject("catalog")?.optJSONArray("bindings")?:JSONArray()
-    return List(a.length()){i -> val x=a.getJSONObject(i); FeatureBinding(x.optString("planId"),x.optString("featureId"),x.optString("state","unavailable"),if(x.isNull("quota"))null else x.optString("quota"))}.filter{it.featureId.isNotBlank()}
+    return List(a.length()){i -> val x=a.optJSONObject(i) ?: JSONObject(); FeatureBinding(x.optString("planId"),x.optString("featureId"),x.optString("state","unavailable"),if(x.isNull("quota"))null else x.optString("quota"))}.filter{it.featureId.isNotBlank()}
 }

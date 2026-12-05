@@ -291,7 +291,7 @@ fun OrganizationStudioWorkspace() {
                 }
             }.onFailure { e ->
                 if (e.message?.contains("live_chat", ignoreCase = true) == true) {
-                    youtubeChatLog.add("Live chat: " + (e.message ?: "unavailable"))
+                    youtubeChatLog.add("Live chat: " + (e.userMessage("unavailable")))
                 }
             }
             delay(5000)
@@ -762,7 +762,7 @@ fun OrganizationStudioWorkspace() {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Production sources", style = MaterialTheme.typography.titleLarge)
                     Text("Import real video or audio sources for local preview and display handoff.")
-                    Button(onClick = { picker.launch(arrayOf("video/*", "audio/*")) }) {
+                    Button(onClick = { picker.safeLaunch(arrayOf("video/*", "audio/*")) }) {
                         Icon(Icons.Default.Add, null)
                         Text(" Add media source")
                     }

@@ -118,7 +118,7 @@ fun CreditTopupBottomSheet(
                         status = null
                         onPurchaseStarted(pack.productId)
                         onPurchaseProduct(pack.productId)
-                        val result = billing!!.launchPurchase(details!!.productId)
+                        val result = details?.productId?.let { billing?.launchPurchase(it) }
                         // null means checkout could not open (a failure state was already
                         // reported); any non-OK code means the Play sheet is not showing.
                         if (result == null || result.responseCode != BillingClient.BillingResponseCode.OK) purchasing = null

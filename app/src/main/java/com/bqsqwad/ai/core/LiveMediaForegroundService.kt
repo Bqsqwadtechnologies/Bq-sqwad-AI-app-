@@ -1,5 +1,6 @@
 package com.bqsqwad.ai.core
 
+import com.bqsqwad.ai.ui.userMessage
 import android.app.*
 import android.content.Context
 import android.content.Intent
@@ -287,7 +288,7 @@ class LiveMediaForegroundService : Service() {
                 }
             } catch (t: Throwable) {
                 reportTimelineFailure("voice", "realtime_session_create_failed")
-                writeError(t.message ?: "Realtime voice could not start.")
+                writeError(t.userMessage("Realtime voice could not start."))
                 stopSelf()
             }
         }
@@ -452,14 +453,14 @@ class LiveMediaForegroundService : Service() {
                     }
                     if (!accountId.isNullOrBlank() && !broadcastId.isNullOrBlank()) {
                         runCatching { WorkspaceApiClient().transitionYouTubeLive(accountId, broadcastId, "live") }
-                            .onFailure { throw IllegalStateException("YouTube could not transition to live: " + (it.message ?: "transition failed")) }
+                            .onFailure { throw IllegalStateException("YouTube could not transition to live: " + (it.userMessage("transition failed"))) }
                     }
                     if (organizationMode) startOrganizationBillingHeartbeat()
                     writeState(true, "live")
                 } catch (t: Throwable) {
                     organizationStreamer = null
                     reportTimelineFailure("camera", "live_camera_runtime_error")
-                    writeError(t.message ?: "Live broadcaster could not start.")
+                    writeError(t.userMessage("Live broadcaster could not start."))
                     stopSelf()
                 }
             }
@@ -469,7 +470,7 @@ class LiveMediaForegroundService : Service() {
         // Camera preview stays in Compose; this foreground service owns the audio-only AI session.
         serviceScope.launch {
             runCatching { startVisualVoice() }
-                .onFailure { writeError(it.message ?: "AI camera voice could not start."); stopSelf() }
+                .onFailure { writeError(it.userMessage("AI camera voice could not start.")); stopSelf() }
         }
         writeState(true, "active")
     }
@@ -535,13 +536,13 @@ class LiveMediaForegroundService : Service() {
             }).also { it.start(data, width, height, density) }
         }.onFailure {
             reportTimelineFailure("screen", "screen_share_runtime_error")
-            writeError(it.message ?: "Screen sharing could not start.")
+            writeError(it.userMessage("Screen sharing could not start."))
             stopSelf()
         }.getOrNull()
         if (screenSession != null) {
             serviceScope.launch {
                 runCatching { startVisualVoice() }
-                    .onFailure { reportTimelineFailure("screen", "screen_share_runtime_error"); writeError(it.message ?: "Screen voice could not start."); stopSelf() }
+                    .onFailure { reportTimelineFailure("screen", "screen_share_runtime_error"); writeError(it.userMessage("Screen voice could not start.")); stopSelf() }
             }
             writeState(true, "listening")
         }
@@ -587,7 +588,7 @@ class LiveMediaForegroundService : Service() {
                     }
                 }
             } catch (t: Throwable) {
-                writeError(t.message ?: "AI live analysis failed.")
+                writeError(t.userMessage("AI live analysis failed."))
             } finally {
                 analyzing.set(false)
             }

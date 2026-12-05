@@ -416,7 +416,7 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
                             Text("✓ High-Fidelity Assistant Inference — Ready", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                         Button(
-                            onClick = { trainingLauncher.launch("*/*") },
+                            onClick = { trainingLauncher.safeLaunch("*/*") },
                             enabled = !saving,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -554,7 +554,7 @@ fun BusinessWorkspaceScreen(onOpenPlans: () -> Unit = {}) {
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                 ) {
                     Text("Vault & Training Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Button(onClick = { trainingLauncher.launch("*/*") }, enabled = !saving) {
+                    Button(onClick = { trainingLauncher.safeLaunch("*/*") }, enabled = !saving) {
                         Text("Upload Training File")
                     }
                 }
@@ -1049,7 +1049,7 @@ private fun AssistantDesignerForm(
                                     }.onSuccess { reply ->
                                         testResponse = reply
                                     }.onFailure {
-                                        testResponse = "Error generating response: ${it.message ?: "Please try again."}"
+                                        testResponse = "Error generating response: ${it.userMessage("Please try again.")}"
                                     }
                                     testing = false
                                 }
@@ -1096,7 +1096,7 @@ private fun AssistantDesignerForm(
                             testPrompt = ""
                             onSaved()
                         }.onFailure {
-                            onError(it.message ?: "Failed to save assistant.")
+                            onError(it.userMessage("Failed to save assistant."))
                         }
                         onSavingChange(false)
                     }
@@ -1814,7 +1814,7 @@ private fun BrandVoiceSection(
                     sampleFileName = "Audio sample (${bytes.size / 1024} KB)"
                 }
             }.onFailure {
-                onError("Failed to read audio file: ${it.localizedMessage}")
+                onError("Failed to read audio file: ${it.userMessage()}")
             }
         }
     }
@@ -1864,7 +1864,7 @@ private fun BrandVoiceSection(
                         color = if (sampleFileName.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(
-                        onClick = { audioLauncher.launch("audio/*") },
+                        onClick = { audioLauncher.safeLaunch("audio/*") },
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))

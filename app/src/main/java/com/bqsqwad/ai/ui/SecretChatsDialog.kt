@@ -57,7 +57,7 @@ fun SecretChatsDialog(open: Boolean, chatId: String?, transcript: String, title:
                         if (id.isNotBlank()) add(SecretChatListItem(id, row.optString("updatedAt")))
                     }
                 }
-            }.onSuccess { items = it }.onFailure { error = it.message ?: "Could not load secret chats." }
+            }.onSuccess { items = it }.onFailure { error = it.userMessage("Could not load secret chats.") }
         }
     }
 
@@ -142,7 +142,7 @@ fun SecretChatsDialog(open: Boolean, chatId: String?, transcript: String, title:
                             }.onSuccess {
                                 password = ""; confirm = ""; recoveryCode = ""; recoveryAcknowledged = false
                                 onMoved(); onClose()
-                            }.onFailure { error = it.message ?: "Could not encrypt this conversation." }
+                            }.onFailure { error = it.userMessage("Could not encrypt this conversation.") }
                             busy = false
                         }
                     }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Encrypting…" else "Encrypt and remove ordinary copy") }
@@ -167,7 +167,7 @@ fun SecretChatsDialog(open: Boolean, chatId: String?, transcript: String, title:
                                     }
                                     SecretCipherRecord(item.id, blob("primary"), blob("recovery"))
                                 }.onSuccess { selected = it; openedText = null; password = ""; recoveryMode = false }
-                                    .onFailure { error = it.message ?: "Could not load encrypted chat." }
+                                    .onFailure { error = it.userMessage("Could not load encrypted chat.") }
                                 busy = false
                             }
                         }, enabled = !busy) { Text("Unlock") }
@@ -175,7 +175,7 @@ fun SecretChatsDialog(open: Boolean, chatId: String?, transcript: String, title:
                             scope.launch {
                                 runCatching { api.deleteSecretChat(item.id) }
                                     .onSuccess { if (selected?.id == item.id) { selected = null; openedText = null }; refresh() }
-                                    .onFailure { error = it.message ?: "Could not delete secret chat." }
+                                    .onFailure { error = it.userMessage("Could not delete secret chat.") }
                             }
                         }, enabled = !busy) { Text("Delete") }
                     }

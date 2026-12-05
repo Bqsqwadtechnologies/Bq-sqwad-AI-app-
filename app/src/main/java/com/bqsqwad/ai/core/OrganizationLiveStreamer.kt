@@ -1,5 +1,6 @@
 package com.bqsqwad.ai.core
 
+import com.bqsqwad.ai.ui.userMessage
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -64,7 +65,7 @@ class OrganizationLiveStreamer(
             endpoint = endpointUrl
             onState("live")
         } catch (t: Throwable) {
-            onError(t.message ?: "Live broadcaster could not connect.")
+            onError(t.userMessage("Live broadcaster could not connect."))
             runCatching { streamer?.release() }
             streamer = null
             _activeStreamer.value = null

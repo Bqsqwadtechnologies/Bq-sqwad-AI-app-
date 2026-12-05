@@ -1021,7 +1021,7 @@ Structure results with:
                     ) {
                         Text("Dataset or Tabular Data", style = MaterialTheme.typography.labelMedium)
                         OutlinedButton(
-                            onClick = { csvFileLauncher.launch(arrayOf("text/*", "text/csv", "application/json")) },
+                            onClick = { csvFileLauncher.safeLaunch(arrayOf("text/*", "text/csv", "application/json")) },
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) {

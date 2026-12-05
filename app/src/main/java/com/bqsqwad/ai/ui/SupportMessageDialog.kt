@@ -61,7 +61,7 @@ fun SupportMessageDialog(onDismiss: () -> Unit) {
                             Toast.makeText(context, "Message sent to BQ Sqwad AI support.", Toast.LENGTH_LONG).show()
                             onDismiss()
                         }.onFailure {
-                            error = it.message ?: "Message could not be sent. Please try again."
+                            error = it.userMessage("Message could not be sent. Please try again.")
                         }
                         sending = false
                     }

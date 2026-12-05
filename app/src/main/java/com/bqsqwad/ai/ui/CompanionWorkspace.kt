@@ -89,7 +89,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            notificationPermissionLauncher.safeLaunch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -1138,7 +1138,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
                                 Button(
                                     onClick = {
                                         selectedTab = 0
-                                        dictationPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        dictationPermissionLauncher.safeLaunch(Manifest.permission.RECORD_AUDIO)
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
@@ -1264,7 +1264,7 @@ fun CompanionWorkspace(onOpenPlans: () -> Unit = {}, onOpenCredits: () -> Unit =
         if (showPastedDialog && pastedAttachment != null) {
         AlertDialog(
             onDismissRequest = { showPastedDialog = false },
-            title = { Text(pastedAttachment!!.file.name) },
+            title = { Text(pastedAttachment?.file?.name.orEmpty()) },
             text = {
                 OutlinedTextField(
                     value = editingPastedText,

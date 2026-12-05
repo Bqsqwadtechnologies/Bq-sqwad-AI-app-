@@ -1,5 +1,6 @@
 package com.bqsqwad.ai.ui.teams
 
+import com.bqsqwad.ai.ui.userMessage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -190,7 +191,7 @@ fun TeamWorkspaceScreen(
             showTeamTopup = true
             "You don't have enough credits to send this message. Top up to keep chatting."
         } else {
-            raw.ifBlank { "Message could not be sent. Please retry." }
+            e.userMessage("Message could not be sent. Please retry.")
         }
     }
     val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -198,7 +199,7 @@ fun TeamWorkspaceScreen(
     ) { granted ->
         if (granted) {
             runCatching { voiceRecorder.start(); recordSeconds = 0.0; recordingVoice = true }
-                .onFailure { error = it.message }
+                .onFailure { error = it.userMessage() }
         } else {
             error = "Microphone access is needed to record a voice note."
         }
@@ -319,7 +320,7 @@ fun TeamWorkspaceScreen(
                     }
                 }
             } catch (e: Exception) {
-                error = e.message
+                error = e.userMessage()
             } finally {
                 loading = false
             }
@@ -414,7 +415,7 @@ fun TeamWorkspaceScreen(
                                     )
                                     load()
                                 } catch (e: Exception) {
-                                    error = e.message
+                                    error = e.userMessage()
                                 } finally {
                                     busy = false
                                 }
@@ -484,7 +485,7 @@ fun TeamWorkspaceScreen(
                                                         apiPost(baseUrl, token, "/native/teams/approve", JSONObject().put("teamId", teamId).put("targetUid", m.uid))
                                                         load()
                                                     } catch (e: Exception) {
-                                                        error = e.message
+                                                        error = e.userMessage()
                                                     } finally {
                                                         busy = false
                                                     }
@@ -838,7 +839,7 @@ fun TeamWorkspaceScreen(
                                     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
                                     if (granted) {
                                         runCatching { voiceRecorder.start(); recordSeconds = 0.0; recordingVoice = true }
-                                            .onFailure { error = it.message }
+                                            .onFailure { error = it.userMessage() }
                                     } else {
                                         micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
                                     }
@@ -873,7 +874,7 @@ fun TeamWorkspaceScreen(
                                             }
                                             refreshMessages(tid, pid)
                                         } catch (e: Exception) {
-                                            error = e.message
+                                            error = e.userMessage()
                                             teamId?.let { t -> projectId?.let { p -> refreshMessages(t, p) } }
                                         } finally {
                                             aiBusy = false
@@ -1234,7 +1235,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                                             )
                                             refreshMessages(tid, pid)
                                         } catch (e: Exception) {
-                                            codonLogs = codonLogs + listOf("[BQ Codron Error] ${e.message}")
+                                            codonLogs = codonLogs + listOf("[BQ Codron Error] ${e.userMessage()}")
                                         } finally {
                                             aiBusy = false
                                         }
@@ -1301,7 +1302,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                                 roleTargetMember = null
                                 error = null
                             } catch (e: Exception) {
-                                error = e.message
+                                error = e.userMessage()
                             } finally {
                                 busy = false
                             }
@@ -1348,7 +1349,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                                 spendLimitTarget = null
                                 error = null
                             } catch (e: Exception) {
-                                error = e.message
+                                error = e.userMessage()
                             } finally {
                                 busy = false
                             }
@@ -1388,7 +1389,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                                 memories = parseMemories(result.optJSONArray("memories"))
                                 showMemoryDialog = false
                                 error = null
-                            } catch (e: Exception) { error = e.message }
+                            } catch (e: Exception) { error = e.userMessage() }
                             finally { busy = false }
                         }
                     },
@@ -1411,7 +1412,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                             apiPost(baseUrl, token, "/native/teams/memory/delete", JSONObject().put("teamId", teamId).put("memoryId", memory.id))
                             memories = memories.filterNot { it.id == memory.id }
                             deletingMemory = null
-                        } catch (e: Exception) { error = e.message }
+                        } catch (e: Exception) { error = e.userMessage() }
                         finally { busy = false }
                     }
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
@@ -1539,7 +1540,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                                 newTaskDesc = ""
                                 loadTasks()
                             } catch (e: Exception) {
-                                error = e.message
+                                error = e.userMessage()
                             } finally {
                                 busy = false
                             }
@@ -1601,7 +1602,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                                 newPlanDetails = ""
                                 loadPlans()
                             } catch (e: Exception) {
-                                error = e.message
+                                error = e.userMessage()
                             } finally {
                                 busy = false
                             }

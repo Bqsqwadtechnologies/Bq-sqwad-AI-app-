@@ -184,7 +184,7 @@ fun HistoryScreen(
                 putExtra(Intent.EXTRA_SUBJECT, item.title + " — BQ Sqwad AI conversation")
                 putExtra(Intent.EXTRA_TEXT, content)
             }
-            context.startActivity(Intent.createChooser(send, "Export conversation"))
+            context.safeStartActivity(Intent.createChooser(send, "Export conversation"))
         }
         AlertDialog(
             onDismissRequest = { selected = null },

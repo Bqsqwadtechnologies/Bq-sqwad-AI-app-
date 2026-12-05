@@ -53,7 +53,7 @@ fun BusinessPlaybookScreen(
             }.onSuccess {
                 catalog = it
                 BusinessPlaybookCatalogCache.put(workspaceId, it)
-            }.onFailure { error = it.message }
+            }.onFailure { error = it.userMessage() }
             busy = false
         }
     }
@@ -86,7 +86,7 @@ fun BusinessPlaybookScreen(
                     withContext(Dispatchers.IO) {
                         BusinessPlaybookClient().post(JSONObject().put("action", "connect_mock_bank").put("workspaceId", workspaceId).put("apiKey", "mock-live-key"))
                     }
-                }.onSuccess { status = "Mock bank connected"; reload() }.onFailure { error = it.message }
+                }.onSuccess { status = "Mock bank connected"; reload() }.onFailure { error = it.userMessage() }
                 busy = false
             }
         }, enabled = !busy) { Text("Connect mock bank") }
@@ -104,7 +104,7 @@ fun BusinessPlaybookScreen(
                                 .put("active", false)
                         )
                     }
-                }.onSuccess { status = "Integration deactivated"; reload() }.onFailure { error = it.message }
+                }.onSuccess { status = "Integration deactivated"; reload() }.onFailure { error = it.userMessage() }
                 busy = false
             }
         }, enabled = !busy) { Text("Deactivate integration") }
@@ -144,7 +144,7 @@ fun BusinessPlaybookScreen(
                                             ?: "Started"
                                         val link = run?.optString("verificationUrl").orEmpty()
                                         if (link.isNotBlank()) status = (status ?: "") + "\n" + link
-                                    }.onFailure { error = it.message }
+                                    }.onFailure { error = it.userMessage() }
                                     busy = false
                                 }
                             },

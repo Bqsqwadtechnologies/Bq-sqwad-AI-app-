@@ -122,7 +122,7 @@ internal fun AboutMePanel(onDismiss: () -> Unit) {
                             notice = "Personal information saved to your account and synced with the website."
                             onDismiss()
                         }
-                        .onFailure { notice = it.message?.take(180) ?: "Could not save your profile. Please try again." }
+                        .onFailure { notice = it.userMessage("Could not save your profile. Please try again.") }
                     saving = false
                 }
             }, modifier = Modifier.fillMaxWidth()) {

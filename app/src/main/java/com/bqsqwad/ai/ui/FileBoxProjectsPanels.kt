@@ -134,7 +134,7 @@ internal fun FileBoxPanel(onDismiss: () -> Unit, onUseInChat: (PreparedChatAttac
                         }
                     }.onFailure { error ->
                         failed++
-                        notice = "$name could not be uploaded: ${error.message?.take(120) ?: "please retry"}"
+                        notice = "$name could not be uploaded: ${error.userMessage("please retry")}"
                     }
                     pendingUploads.remove(name)
                 }
@@ -169,7 +169,7 @@ internal fun FileBoxPanel(onDismiss: () -> Unit, onUseInChat: (PreparedChatAttac
             }
             OutlinedButton(
                 enabled = !busy,
-                onClick = { uploadPicker.launch(arrayOf("*/*")) },
+                onClick = { uploadPicker.safeLaunch(arrayOf("*/*")) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (busy && pendingUploads.isNotEmpty()) "Uploading to File Box…" else "Upload files to File Box") }
             pendingUploads.forEach { name ->
@@ -213,7 +213,7 @@ internal fun FileBoxPanel(onDismiss: () -> Unit, onUseInChat: (PreparedChatAttac
                                          }.onSuccess { attachment ->
                                              onUseInChat(attachment)
                                              notice = "Added to the new chat composer."
-                                         }.onFailure { notice = it.message?.take(180) ?: "This file could not be attached to chat." }
+                                         }.onFailure { notice = it.userMessage("This file could not be attached to chat.") }
                                          busy = false
                                      }
                                  }) { Text("Use in New Chat") }
@@ -237,9 +237,9 @@ internal fun FileBoxPanel(onDismiss: () -> Unit, onUseInChat: (PreparedChatAttac
                                                          File(folder, fileName).writeBytes(bytes)
                                                      }
                                                      notice = "Saved to Downloads/BQ Sqwad AI."
-                                                 }.onFailure { notice = it.message ?: "Could not save the download." }
+                                                 }.onFailure { notice = it.userMessage("Could not save the download.") }
                                              }
-                                             .onFailure { notice = it.message ?: "Download failed." }
+                                             .onFailure { notice = it.userMessage("Download failed.") }
                                          busy = false
                                      }
                                  }) { Text("Download") }

@@ -1,5 +1,6 @@
 package com.bqsqwad.ai.ui.teams
 
+import com.bqsqwad.ai.ui.userMessage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -113,7 +114,7 @@ fun TeamsHubScreen(
                 TeamHubMemoryCache.mine[cacheKey] = mine
                 TeamHubMemoryCache.discover[cacheKey] = results
             } catch (e: Exception) {
-                error = e.message
+                error = e.userMessage()
             } finally {
                 loading = false
             }
@@ -198,7 +199,7 @@ fun TeamsHubScreen(
                                             }
                                             load()
                                         } catch (e: Exception) {
-                                            error = e.message
+                                            error = e.userMessage()
                                         } finally {
                                             busy = false
                                         }
@@ -252,7 +253,7 @@ fun TeamsHubScreen(
                                     )
                                     results = parseTeamList(res.optJSONArray("teams"))
                                 } catch (e: Exception) {
-                                    error = e.message
+                                    error = e.userMessage()
                                 } finally {
                                     busy = false
                                 }
@@ -295,7 +296,7 @@ fun TeamsHubScreen(
                                                         }
                                                         load()
                                                     } catch (e: Exception) {
-                                                        error = e.message
+                                                        error = e.userMessage()
                                                     } finally {
                                                         busy = false
                                                     }
@@ -356,7 +357,7 @@ fun TeamsHubScreen(
                                 showCreate = false
                                 onOpenTeam(username)
                             } catch (e: Exception) {
-                                error = e.message
+                                error = e.userMessage()
                             } finally {
                                 busy = false
                             }
@@ -397,13 +398,15 @@ private suspend fun apiGet(baseUrl: String, token: String, path: String): JSONOb
     withContext(Dispatchers.IO) {
         val url = URL(baseUrl.trimEnd('/') + path)
         val conn = url.openConnection() as HttpURLConnection
+        conn.connectTimeout = 20_000
+        conn.readTimeout = 30_000
         conn.requestMethod = "GET"
         conn.setRequestProperty("Authorization", "Bearer $token")
         conn.setRequestProperty("Accept", "application/json")
         val code = conn.responseCode
         val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader()?.readText() ?: "{}"
-        if (code !in 200..299) throw Exception(JSONObject(body).optString("error", body).ifBlank { "Request failed ($code)" })
+        if (code !in 200..299) throw Exception(runCatching { JSONObject(body).optString("error", body) }.getOrDefault(body).ifBlank { "Request failed ($code)" })
         JSONObject(body)
     }
 
@@ -411,6 +414,8 @@ private suspend fun apiPost(baseUrl: String, token: String, path: String, body: 
     withContext(Dispatchers.IO) {
         val url = URL(baseUrl.trimEnd('/') + path)
         val conn = url.openConnection() as HttpURLConnection
+        conn.connectTimeout = 20_000
+        conn.readTimeout = 30_000
         conn.requestMethod = "POST"
         conn.doOutput = true
         conn.setRequestProperty("Authorization", "Bearer $token")
@@ -420,6 +425,6 @@ private suspend fun apiPost(baseUrl: String, token: String, path: String, body: 
         val code = conn.responseCode
         val resp = (if (code in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader()?.readText() ?: "{}"
-        if (code !in 200..299) throw Exception(JSONObject(resp).optString("error", resp).ifBlank { "Request failed ($code)" })
+        if (code !in 200..299) throw Exception(runCatching { JSONObject(resp).optString("error", resp) }.getOrDefault(resp).ifBlank { "Request failed ($code)" })
         JSONObject(resp)
     }

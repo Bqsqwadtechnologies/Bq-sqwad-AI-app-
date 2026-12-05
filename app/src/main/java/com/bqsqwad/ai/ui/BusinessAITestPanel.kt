@@ -35,12 +35,12 @@ fun BusinessAITestPanel(onBack: () -> Unit) {
             runCatching {
                 val catalog = api.adminPlanCatalog()
                 val rows = catalog.optJSONArray("plans") ?: JSONArray()
-                plans = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optString("module") == "business" }
+                plans = (0 until rows.length()).map { (rows.optJSONObject(it) ?: JSONObject()) }.filter { it.optString("module") == "business" }
                 session = api.adminBusinessTestSession()
                 val subscriptionRows = api.adminBusinessSubscriptions().optJSONArray("items") ?: JSONArray()
-                subscriptions = (0 until subscriptionRows.length()).map { subscriptionRows.getJSONObject(it) }
+                subscriptions = (0 until subscriptionRows.length()).map { (subscriptionRows.optJSONObject(it) ?: JSONObject()) }
                 if (selected.isBlank()) selected = session.optString("planId").ifBlank { plans.firstOrNull()?.optString("id").orEmpty() }
-            }.onFailure { error = it.message ?: "Business test controls could not be loaded." }
+            }.onFailure { error = it.userMessage("Business test controls could not be loaded.") }
             loading = false
         }
     }
@@ -71,7 +71,7 @@ fun BusinessAITestPanel(onBack: () -> Unit) {
                                 uid, planId, nextActive,
                                 confirmDeactivation = !nextActive
                             )
-                        }.onFailure { error = it.message ?: "Could not change Business access." }
+                        }.onFailure { error = it.userMessage("Could not change Business access.") }
                         busy = false
                         load()
                     }
@@ -93,7 +93,7 @@ fun BusinessAITestPanel(onBack: () -> Unit) {
                     busy = true
                     scope.launch {
                         runCatching { api.setAdminBusinessPlanStatus(id, false, confirmDeactivation = true) }
-                            .onFailure { error = it.message ?: "Could not deactivate plan." }
+                            .onFailure { error = it.userMessage("Could not deactivate plan.") }
                         busy = false
                         load()
                     }
@@ -237,7 +237,7 @@ fun BusinessAITestPanel(onBack: () -> Unit) {
                                     busy = true
                                     scope.launch {
                                         runCatching { api.setAdminBusinessPlanStatus(id, true) }
-                                            .onFailure { error = it.message ?: "Could not reactivate plan." }
+                                            .onFailure { error = it.userMessage("Could not reactivate plan.") }
                                         busy = false
                                         load()
                                     }
@@ -256,7 +256,7 @@ fun BusinessAITestPanel(onBack: () -> Unit) {
                             busy = true
                             scope.launch {
                                 runCatching { session = api.setAdminBusinessTestSession(selected, true, 120) }
-                                    .onFailure { error = it.message ?: "Could not start test session." }
+                                    .onFailure { error = it.userMessage("Could not start test session.") }
                                 busy = false
                             }
                         }) { Text("Unlock for 2h") }
@@ -264,7 +264,7 @@ fun BusinessAITestPanel(onBack: () -> Unit) {
                             busy = true
                             scope.launch {
                                 runCatching { session = api.setAdminBusinessTestSession(selected, false) }
-                                    .onFailure { error = it.message ?: "Could not stop test session." }
+                                    .onFailure { error = it.userMessage("Could not stop test session.") }
                                 busy = false
                             }
                         }) { Text("Deactivate test") }
@@ -285,7 +285,7 @@ fun BusinessAITestPanel(onBack: () -> Unit) {
                         suite = null
                         scope.launch {
                             runCatching { suite = api.runAdminBusinessTestSuite(selected) }
-                                .onFailure { error = it.message ?: "Business test suite failed to run." }
+                                .onFailure { error = it.userMessage("Business test suite failed to run.") }
                             busy = false
                         }
                     },
@@ -295,14 +295,14 @@ fun BusinessAITestPanel(onBack: () -> Unit) {
             suite?.let { result ->
                 item {
                     val checks = result.optJSONArray("checks") ?: JSONArray()
-                    val passed = (0 until checks.length()).count { checks.getJSONObject(it).optString("status") == "passed" }
+                    val passed = (0 until checks.length()).count { (checks.optJSONObject(it) ?: JSONObject()).optString("status") == "passed" }
                     val failed = checks.length() - passed
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text(if (result.optBoolean("ok")) "TEST SUITE PASSED" else "TEST SUITE NEEDS ATTENTION", style = MaterialTheme.typography.titleMedium)
                             Text("$passed passed • $failed failed")
                             for (i in 0 until checks.length()) {
-                                val check = checks.getJSONObject(i)
+                                val check = (checks.optJSONObject(i) ?: JSONObject())
                                 Text(
                                     (if (check.optString("status") == "passed") "✓ " else "✕ ") +
                                         check.optString("name") +

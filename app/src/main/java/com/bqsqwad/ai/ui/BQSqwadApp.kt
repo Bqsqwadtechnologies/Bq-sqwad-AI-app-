@@ -1303,7 +1303,7 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
             android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            notificationPermissionLauncher.safeLaunch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -2567,7 +2567,7 @@ private fun saveGeneratedImage(context: Context, imageBase64: String): Uri {
 private fun shareGeneratedImage(context: Context, imageBase64: String) {
     val uri = saveGeneratedImage(context, imageBase64)
     val intent = Intent(Intent.ACTION_SEND).apply { type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-    context.startActivity(Intent.createChooser(intent, "Share image"))
+    context.safeStartActivity(Intent.createChooser(intent, "Share image"))
 }
 
 @Composable
@@ -3044,7 +3044,7 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
                 context.contentResolver.openOutputStream(uri)?.use { it.write(pendingDownloadContent.toByteArray(Charsets.UTF_8)) }
                     ?: error("Could not open the selected download location.")
             }.onSuccess { statusText = "Conversation downloaded." }
-                .onFailure { statusText = "Could not download conversation: " + (it.message ?: "Please try again.") }
+                .onFailure { statusText = "Could not download conversation: " + (it.userMessage("Please try again.")) }
         }
     }
     var creditNotice by remember { mutableStateOf<String?>(null) }
@@ -3683,8 +3683,8 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                         firstImage?.mimeType ?: "image/jpeg",
                         activeCapability,
                         requestSystem,
-                        imageParts.drop(1).map { it.mimeType to it.imageBase64!! },
-                        fileParts.map { Triple(it.name, it.mimeType, it.fileBase64!!) }
+                        imageParts.drop(1).mapNotNull { part -> part.imageBase64?.let { part.mimeType to it } },
+                        fileParts.mapNotNull { part -> part.fileBase64?.let { Triple(part.name, part.mimeType, it) } }
                     )
                 } else {
                     ChatApiClient().streamMessage(
@@ -3747,7 +3747,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                         generatedPdfNotice = "\n\nFile created and saved to Downloads/BQ Sqwad AI as " + spec.title + "." + spec.extension + "."
                     } catch (fileError: Throwable) {
                         stagedUri?.let { uri -> withContext(Dispatchers.IO) { runCatching { context.contentResolver.delete(uri, null, null) } } }
-                        generatedPdfNotice = "\\n\\nI could not finish the file: " + (fileError.message?.take(180) ?: "the file could not be saved.")
+                        generatedPdfNotice = "\\n\\nI could not finish the file: " + (fileError.userMessage("the file could not be saved."))
                     }
                 }
                 scope.launch(Dispatchers.Main) {
@@ -3942,7 +3942,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
             confirmButton = {
                 TextButton(onClick = {
                     showAttachmentSourceDialog = false
-                    picker.launch(arrayOf("*/*"))
+                    picker.safeLaunch(arrayOf("*/*"))
                 }) { Text("From device") }
             },
             dismissButton = {
@@ -4030,7 +4030,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                         pendingDownloadContent = "BQ SQWAD TECHNOLOGIES\nBQ Sqwad AI\n" +
                             (chatTitleOverride ?: "Conversation") + "\n" +
                             java.time.Instant.now().toString() + "\n\n" + transcript
-                        downloadConversationLauncher.launch(
+                        downloadConversationLauncher.safeLaunch(
                             (chatTitleOverride ?: "BQ-Sqwad-AI-conversation").replace(Regex("[^A-Za-z0-9_-]"), "-").take(60) + ".txt"
                         )
                     }
@@ -4046,7 +4046,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                                 putExtra(Intent.EXTRA_SUBJECT, chatTitleOverride ?: "BQ Sqwad AI conversation")
                                 putExtra(Intent.EXTRA_TEXT, transcript)
                             }
-                            context.startActivity(Intent.createChooser(intent, "Share conversation"))
+                            context.safeStartActivity(Intent.createChooser(intent, "Share conversation"))
                         } else statusText = "There is no conversation to share."
                     }
                 )
@@ -4067,7 +4067,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                             putExtra(Intent.EXTRA_SUBJECT, "BQ Sqwad AI conversation")
                             putExtra(Intent.EXTRA_TEXT, transcript)
                         }
-                        context.startActivity(Intent.createChooser(intent, "Export TXT"))
+                        context.safeStartActivity(Intent.createChooser(intent, "Export TXT"))
                     }
                 )
                 DropdownMenuItem(
@@ -4096,7 +4096,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                             putExtra(Intent.EXTRA_SUBJECT, "BQ Sqwad AI conversation")
                             putExtra(Intent.EXTRA_TEXT, export)
                         }
-                        context.startActivity(Intent.createChooser(intent, "Export JSON"))
+                        context.safeStartActivity(Intent.createChooser(intent, "Export JSON"))
                     }
                 )
                 DropdownMenuItem(
@@ -4121,7 +4121,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                             putExtra(Intent.EXTRA_SUBJECT, "BQ Sqwad AI conversation")
                             putExtra(Intent.EXTRA_TEXT, export)
                         }
-                        context.startActivity(Intent.createChooser(intent, "Export CSV"))
+                        context.safeStartActivity(Intent.createChooser(intent, "Export CSV"))
                     }
                 )
                 DropdownMenuItem(
@@ -4183,7 +4183,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                             if (id != null && nextTitle.isNotBlank()) scope.launch {
                                 runCatching { HistoryApiClient().rename(id, nextTitle) }
                                     .onSuccess { chatTitleOverride = nextTitle; statusText = "Conversation renamed."; renameDialogOpen = false }
-                                    .onFailure { statusText = "Could not rename conversation: " + (it.message ?: "Please try again.") }
+                                    .onFailure { statusText = "Could not rename conversation: " + (it.userMessage("Please try again.")) }
                             }
                         }, enabled = historyId != null && renameDraft.trim().isNotBlank()) { Text("Save") }
                     },
@@ -4207,7 +4207,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                                         chatTitleOverride = null
                                         statusText = "Conversation cleared."
                                     }
-                                    .onFailure { statusText = "Could not clear conversation: " + (it.message ?: "Please try again.") }
+                                    .onFailure { statusText = "Could not clear conversation: " + (it.userMessage("Please try again.")) }
                             }
                         }) { Text("Clear") }
                     },
@@ -4232,7 +4232,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                                         statusText = "Conversation deleted."
                                         onNewChat()
                                     }
-                                    .onFailure { statusText = "Could not delete conversation: " + (it.message ?: "Please try again.") }
+                                    .onFailure { statusText = "Could not delete conversation: " + (it.userMessage("Please try again.")) }
                             }
                         }) { Text("Delete") }
                     },
@@ -4247,7 +4247,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                     confirmButton = {
                         TextButton(onClick = {
                             micPermissionRationaleOpen = false
-                            speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            speechPermissionLauncher.safeLaunch(Manifest.permission.RECORD_AUDIO)
                         }) { Text("Continue") }
                     },
                     dismissButton = { TextButton(onClick = { micPermissionRationaleOpen = false }) { Text("Not now") } }
@@ -6592,7 +6592,7 @@ fun CameraWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = f
             pendingLiveAction = "camera"
             showLiveTerms = true
         } else {
-            livePermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+            livePermissionLauncher.safeLaunch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
         }
     }
 
@@ -6704,7 +6704,7 @@ fun CameraWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = f
 
     val screenMicPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { grantedMic ->
         if (grantedMic || androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            screenLauncher.launch(
+            screenLauncher.safeLaunch(
                 context.getSystemService(android.media.projection.MediaProjectionManager::class.java)
                     .createScreenCaptureIntent()
             )
@@ -6717,12 +6717,12 @@ fun CameraWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = f
     }
     val launchScreenWithMic = {
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            screenLauncher.launch(
+            screenLauncher.safeLaunch(
                 context.getSystemService(android.media.projection.MediaProjectionManager::class.java)
                     .createScreenCaptureIntent()
             )
         } else {
-            screenMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            screenMicPermissionLauncher.safeLaunch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -6847,7 +6847,7 @@ fun CameraWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = f
         if (!granted) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Allow camera access to show a live preview. The AI session starts only when you choose Start AI session.")
-                Button(onClick = { cameraPreviewPermissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                Button(onClick = { cameraPreviewPermissionLauncher.safeLaunch(Manifest.permission.CAMERA) }) {
                     Icon(Icons.Default.CameraAlt, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Enable camera")
@@ -7098,7 +7098,7 @@ fun CameraWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = f
                             modifier = Modifier.weight(1f),
                             enabled = active && streamEndpoint.trim().isNotBlank(),
                             onClick = {
-                                streamPermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+                                streamPermissionLauncher.safeLaunch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                             }
                         ) { Text(if (streamOnline) "Streaming online" else "Start online stream") }
                         if (streamOnline) {
@@ -7124,7 +7124,7 @@ fun CameraWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = f
                                 if (!granted) {
                                     permissionExplanation = true
                                 } else if (streamEndpoint.trim().isNotBlank()) {
-                                    streamPermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+                                    streamPermissionLauncher.safeLaunch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                                 } else {
                                     context.stopService(Intent(context, LiveMediaForegroundService::class.java))
                                     active = false
@@ -7744,7 +7744,7 @@ fun VoiceWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = fa
             confirmButton = {
                 TextButton(onClick = {
                     permissionExplanation = false
-                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    permissionLauncher.safeLaunch(Manifest.permission.RECORD_AUDIO)
                 }) { Text("Continue") }
             },
             dismissButton = {
@@ -8154,7 +8154,7 @@ private fun ConnectorsScreen(onBack: () -> Unit) {
                                         }
                                     }
                                     result.onSuccess { connectorAccessMode = "read_only" }
-                                    result.onFailure { connectorPermissionError = it.message ?: "Could not save connector permissions." }
+                                    result.onFailure { connectorPermissionError = it.userMessage("Could not save connector permissions.") }
                                     savingConnectorAccess = false
                                 }
                             }
@@ -8194,7 +8194,7 @@ private fun ConnectorsScreen(onBack: () -> Unit) {
                                         }
                                     }
                                     result.onSuccess { connectorAccessMode = "full_access" }
-                                    result.onFailure { connectorPermissionError = it.message ?: "Could not save connector permissions." }
+                                    result.onFailure { connectorPermissionError = it.userMessage("Could not save connector permissions.") }
                                     savingConnectorAccess = false
                                 }
                             }
@@ -8631,11 +8631,11 @@ private fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onOpenSign
                 ) {
                     TextButton(
                         modifier = Modifier.weight(1f),
-                        onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://bqsqwadai.com/privacy-policy"))) }
+                        onClick = { context.safeStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://bqsqwadai.com/privacy-policy"))) }
                     ) { Icon(Icons.Default.Lock, contentDescription = null); Spacer(Modifier.width(5.dp)); Text("Privacy Policy", maxLines = 1) }
                     TextButton(
                         modifier = Modifier.weight(1f),
-                        onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://bqsqwadai.com/terms"))) }
+                        onClick = { context.safeStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://bqsqwadai.com/terms"))) }
                     ) { Icon(Icons.Default.Description, contentDescription = null); Spacer(Modifier.width(5.dp)); Text("Terms & Conditions", maxLines = 1) }
                 }
             }
@@ -8764,7 +8764,7 @@ item { SettingsSectionTitle("Account & security", "Identity, protection and devi
                     FeatureCard("Account protection", "Password, Google sign-in, passkeys and device protection.", onOpenAccountProtection)
 
                     FeatureCard("Android permissions", "Review camera, microphone, notifications and other OS permissions.") {
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
+                        context.safeStartActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
                     }
                 }
             }
@@ -8809,8 +8809,8 @@ item { SettingsSectionTitle("Payments & billing", "Manage subscription") }
                                 Text(if (billing.optBoolean("autoRenewEnabled", false)) "Auto-renewal is on" else "Auto-renewal is off", fontWeight = FontWeight.Bold)
                                 Text("Purchases are verified securely. Manage or cancel your subscription any time with the button below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(billing.optString("managementUrl")))) }, Modifier.weight(1f)) { Text("Manage") }
-                                    OutlinedButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(billing.optString("paymentMethodManagementUrl")))) }, Modifier.weight(1f)) { Text("Payment") }
+                                    Button(onClick = { context.safeStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(billing.optString("managementUrl")))) }, Modifier.weight(1f)) { Text("Manage") }
+                                    OutlinedButton(onClick = { context.safeStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(billing.optString("paymentMethodManagementUrl")))) }, Modifier.weight(1f)) { Text("Payment") }
                                 }
                             }
                         }
@@ -8857,7 +8857,7 @@ item { SettingsSectionTitle("Appearance", "Theme, color and text size") }
                 ) {
                     Button(
                         enabled = !changingChatBackground,
-                        onClick = { chatBackgroundPicker.launch(arrayOf("image/*")) },
+                        onClick = { chatBackgroundPicker.safeLaunch(arrayOf("image/*")) },
                         modifier = if (customChatBackgroundUri != null) Modifier.weight(1f) else Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                     ) {
@@ -9381,7 +9381,7 @@ private fun SettingsToggleCard(title: String, description: String, checked: Bool
 @Composable private fun AccessDenied() { Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Text("This area is not available for your account.", fontWeight = FontWeight.Bold) } }
 
 private fun shareText(context: Context, text: String) {
-    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }, "Share"))
+    context.safeStartActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }, "Share"))
 }
 
 private fun speakTextWhenReady(context: Context, text: String, onError: (String) -> Unit) {

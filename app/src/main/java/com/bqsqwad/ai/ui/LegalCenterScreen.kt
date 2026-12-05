@@ -65,7 +65,7 @@ fun LegalCenterScreen(initialTopic: Workspace? = null, onBack: () -> Unit) {
     )
 
     fun open(url: String) {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        context.safeStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
     Scaffold(

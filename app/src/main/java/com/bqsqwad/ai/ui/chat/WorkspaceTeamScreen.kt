@@ -1,5 +1,6 @@
 package com.bqsqwad.ai.ui.chat
 
+import com.bqsqwad.ai.ui.safeStartActivity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
@@ -92,7 +93,7 @@ fun SettingsCreditsCard(
                         Intent.ACTION_VIEW,
                         Uri.parse("https://play.google.com/store/account/subscriptions?package=com.bqsqwad.ai.app")
                     )
-                    context.startActivity(intent)
+                    context.safeStartActivity(intent)
                 }) {
                     Text("Manage subscription")
                 }

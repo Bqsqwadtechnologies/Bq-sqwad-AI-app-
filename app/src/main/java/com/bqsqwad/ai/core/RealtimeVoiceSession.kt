@@ -1,5 +1,6 @@
 package com.bqsqwad.ai.core
 
+import com.bqsqwad.ai.ui.userMessage
 import android.content.Context
 import android.media.*
 import android.media.audiofx.AcousticEchoCanceler
@@ -266,7 +267,7 @@ class RealtimeVoiceSession(
                     val capture = runCatching { startAudioCapture() }
                     if (capture.isFailure) {
                         audioCaptureStarted.set(false)
-                        onError(capture.exceptionOrNull()?.message ?: "Microphone audio could not start.")
+                        onError(capture.exceptionOrNull().userMessage("Microphone audio could not start."))
                         return
                     }
                 }
