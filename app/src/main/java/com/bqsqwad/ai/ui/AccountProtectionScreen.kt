@@ -147,7 +147,7 @@ fun AccountProtectionScreen(onBack: () -> Unit) {
                                             password = ""; confirmPassword = ""
                                             message = "Email and password connected."
                                             refresh()
-                                        } catch (t: Throwable) { message = com.bqsqwad.ai.core.AuthPolicy.authErrorMessage((t as? com.google.firebase.auth.FirebaseAuthException)?.errorCode, t.message).takeUnless { it.startsWith("Sign-in could not") } ?: safeUserFacingIssue(t, "Could not connect password. Please try again.") }
+                                        } catch (t: Throwable) { message = com.bqsqwad.ai.core.AuthPolicy.authErrorMessage(generateSequence(t) { it.cause }.take(6).filterIsInstance<com.google.firebase.auth.FirebaseAuthException>().firstOrNull()?.errorCode, generateSequence(t) { it.cause }.take(6).joinToString(" ") { it.message.orEmpty() }).takeUnless { it.startsWith("Sign-in could not") } ?: safeUserFacingIssue(t, "Could not connect password. Please try again.") }
                                         finally { busy = false }
                                     }
                                 }
