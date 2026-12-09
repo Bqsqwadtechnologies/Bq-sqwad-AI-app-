@@ -509,7 +509,10 @@ private fun SignInScreen(onOpenSignUp: () -> Unit, onAuthenticated: () -> Unit =
                                 signedIn.sendEmailVerification()
                             }
                         } else {
-                            error = friendlyAuthError(task.exception)
+                            val mapped = friendlyAuthError(task.exception)
+                            error = if (mapped == com.bqsqwad.ai.core.AuthPolicy.PASSWORD_REQUIREMENTS) {
+                                "Your password needs updating to meet the new requirements. Tap \"Forgot password?\" to set a new one."
+                            } else mapped
                         }
                     }
             },
@@ -673,11 +676,37 @@ private fun SignUpScreen(onBackToSignIn: () -> Unit, onAuthenticated: () -> Unit
             }
         }
 
+        if (password.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                com.bqsqwad.ai.core.AuthPolicy.passwordRules(password).forEach { rule ->
+                    Text(
+                        (if (rule.met) "✓ " else "• ") + rule.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (rule.met) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            Text(
+                "Use 8+ characters with an uppercase letter, a lowercase letter and a number.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (confirmPassword.isNotEmpty() && confirmPassword != password) {
+            Text("Passwords do not match.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+
         Button(
             enabled = !busy && name.isNotBlank() &&
                 android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() &&
-                password.length >= 6 && password == confirmPassword,
+                password.isNotEmpty() && password == confirmPassword,
             onClick = {
+                val passwordProblem = com.bqsqwad.ai.core.AuthPolicy.validatePassword(password)
+                if (passwordProblem != null) {
+                    error = passwordProblem
+                    return@Button
+                }
                 busy = true
                 error = null
                 auth.createUserWithEmailAndPassword(email.trim(), password)
@@ -903,13 +932,26 @@ private fun AuthSurface(hideVideoControls: Boolean = false, content: @Composable
     }
 }
 
-private fun friendlyAuthError(error: Exception?): String {
+private fun friendlyAuthError(error: Throwable?): String {
+    if (error == null) return "Sign-in could not be completed. Please try again."
+    val chain = generateSequence(error) { it.cause }.take(8).toList()
+    val authError = chain.filterIsInstance<com.google.firebase.auth.FirebaseAuthException>().firstOrNull()
+    val isNetwork = chain.any {
+        it is com.google.firebase.FirebaseNetworkException || it is java.net.UnknownHostException ||
+            it is java.net.ConnectException || it is java.net.SocketTimeoutException
+    }
+    if (authError is com.google.firebase.auth.FirebaseAuthWeakPasswordException) return com.bqsqwad.ai.core.AuthPolicy.PASSWORD_REQUIREMENTS
+    val mapped = com.bqsqwad.ai.core.AuthPolicy.authErrorMessage(
+        authError?.errorCode,
+        chain.joinToString(" ") { it.message.orEmpty() },
+        isNetwork
+    )
+    if (mapped != "Sign-in could not be completed. Please try again.") return mapped
     return when (error) {
-        is com.google.firebase.auth.FirebaseAuthInvalidCredentialsException -> "The email or password is incorrect."
-        is com.google.firebase.auth.FirebaseAuthInvalidUserException -> "No account was found for that email."
-        is com.google.firebase.auth.FirebaseAuthUserCollisionException -> "An account already exists with a different sign-in provider. Try the provider originally used."
-        is com.google.firebase.FirebaseNetworkException -> "No internet connection detected. Check your Wi-Fi or mobile data and try again."
-        else -> "Sign-in could not be completed. Please try again."
+        is com.google.firebase.auth.FirebaseAuthInvalidCredentialsException -> "Incorrect email or password."
+        is com.google.firebase.auth.FirebaseAuthInvalidUserException -> "No account was found for that email. Create an account first."
+        is com.google.firebase.auth.FirebaseAuthUserCollisionException -> "An account already exists with this email. Try signing in, or use the method you signed up with."
+        else -> mapped
     }
 }
 
@@ -977,6 +1019,10 @@ internal fun friendlyGoogleAuthError(error: Throwable): String {
     }
     if (types.contains("playservices") || details.contains("google " + "play services")) return "Update your device services, then try again."
     if (error is com.google.firebase.auth.FirebaseAuthUserCollisionException) return "This Google account is already linked to another sign-in method."
+    if (chain.any { it is com.google.firebase.auth.FirebaseAuthException }) {
+        val mapped = friendlyAuthError(error)
+        if (mapped != "Sign-in could not be completed. Please try again.") return mapped
+    }
     return "Google sign-in could not be completed. Try again or use your email and password."
 }
 

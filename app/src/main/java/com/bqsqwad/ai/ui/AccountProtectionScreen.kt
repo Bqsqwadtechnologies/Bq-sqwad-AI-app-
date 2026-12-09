@@ -134,8 +134,10 @@ fun AccountProtectionScreen(onBack: () -> Unit) {
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Button(
-                                enabled = !busy && password.length >= 6 && password == confirmPassword,
+                                enabled = !busy && password.isNotEmpty() && password == confirmPassword,
                                 onClick = {
+                                    val passwordProblem = com.bqsqwad.ai.core.AuthPolicy.validatePassword(password)
+                                    if (passwordProblem != null) { message = passwordProblem; return@Button }
                                     busy = true; message = null
                                     scope.launch {
                                         try {
@@ -145,7 +147,7 @@ fun AccountProtectionScreen(onBack: () -> Unit) {
                                             password = ""; confirmPassword = ""
                                             message = "Email and password connected."
                                             refresh()
-                                        } catch (t: Throwable) { message = safeUserFacingIssue(t, "Could not connect password. Please try again.") }
+                                        } catch (t: Throwable) { message = com.bqsqwad.ai.core.AuthPolicy.authErrorMessage((t as? com.google.firebase.auth.FirebaseAuthException)?.errorCode, t.message).takeUnless { it.startsWith("Sign-in could not") } ?: safeUserFacingIssue(t, "Could not connect password. Please try again.") }
                                         finally { busy = false }
                                     }
                                 }
