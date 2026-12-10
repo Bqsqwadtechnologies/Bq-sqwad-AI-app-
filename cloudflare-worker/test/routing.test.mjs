@@ -177,8 +177,12 @@ test("Worker fallback catalog exposes the canonical BQ Sqwad AI plans and shared
   const plans = Object.values(sections).flat();
   assert.ok(plans.length > 0, "fallback catalog should not be empty");
   const ids = new Set(plans.map(plan => plan.id));
-  for (const id of ["credit100", "credit250", "credit500", "credit1000", "bizstarter", "companionfree", "explorer"]) {
+  for (const id of ["credit100", "credit250", "credit500", "credit1000", "bizstarter"]) {
     assert.ok(ids.has(id), "fallback catalog is missing " + id);
+  }
+  // Companion, Learning, TruthGuard, Life Mathis and Frontier run on shared credits and sell no plans.
+  for (const id of ["companionfree", "explorer", "truthguardfree", "frontierexplorer"]) {
+    assert.ok(!ids.has(id), "retired consumer plan is still sold: " + id);
   }
   for (const plan of plans) {
     assert.match(String(plan.id || ""), /^[a-z0-9_-]+$/);
@@ -206,8 +210,18 @@ test("partial Firestore catalog overrides do not remove other canonical plans", 
   const byId = new Map(plans.map(plan => [plan.id, plan]));
   assert.ok(byId.has("credit100"));
   assert.ok(byId.has("bizstarter"));
-  assert.equal(byId.get("companionfree").active, false);
-  assert.equal(byId.get("companionfree").name, "Companion Free (paused)");
+  // Retired consumer sections cannot be reintroduced through saved overrides.
+  assert.equal(byId.has("companionfree"), false);
+  assert.deepEqual(merged.sections.companion, []);
+
+  const paused = mergeCommercialCatalog({
+    sections: { business: [{ id: "bizstarter", active: false, name: "Business Starter (paused)" }] }
+  });
+  const pausedById = new Map(Object.values(paused.sections).flat().map(plan => [plan.id, plan]));
+  assert.equal(pausedById.get("bizstarter").active, false);
+  assert.equal(pausedById.get("bizstarter").name, "Business Starter (paused)");
+  assert.ok(pausedById.has("bizbasic"));
+  assert.ok(pausedById.has("credit100"));
 });
 
 test("admin plan catalog drives Play mappings for custom eligible plans", async () => {

@@ -153,14 +153,12 @@ test("A verified Play purchase refreshes the plan screen after backend activatio
 test("Learning AI, TruthGuard and Frontier keep GPT-6 Luna across every subscription tier", async () => {
   const worker = await read("../src/index.js");
   const catalog = await read("../src/plan-catalog-native.js");
-  const planIds = [
-    "explorer", "learnscholar", "learnfamily", "learnschool",
-    "truthguardfree", "tgplus", "tgpro", "tgteam",
-    "frontierexplorer", "frontierpro", "frontierenterprise"
-  ];
-  for (const planId of planIds) {
-    assert.ok(catalog.includes('"' + planId + '"'), "missing plan " + planId);
+  // These features no longer sell plans; access runs on the shared credit balance.
+  const { COMMERCIAL_CATALOG } = await import("../src/plan-catalog-native.js");
+  for (const section of ["companion", "learning", "truthGuard", "lifeMathis", "frontier"]) {
+    assert.deepEqual(COMMERCIAL_CATALOG.sections[section], [], section + " should not sell plans");
   }
+  assert.ok(catalog.includes("only Business") || catalog.includes("shared credit balance"));
 
   // Plans control access and limits; they must never select another text model.
   assert.match(worker, /"truth_guard", "companion"[\s\S]*?"learning", "learning_studio"[\s\S]*?"frontier_lab"/);

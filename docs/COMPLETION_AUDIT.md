@@ -204,3 +204,4 @@ And no: `rg "dictationRecording = true" app/src/main/java/com/bqsqwad/ai/ui/BQSq
 
 - Set `versionCode = 3` and `versionName = "1.0.2"` in `app/build.gradle.kts` at the owner's request.
 - The previous build on `54c7908` did not fail on code: GitHub Actions never started its jobs because of an account billing / spending-limit block. Reviewed the unbuilt sign-in changes (`AuthPolicy.kt`, `BQSqwadApp.kt`, `AccountProtectionScreen.kt`, `AuthPolicyTest.kt`) for compile issues; none found. A full compile still needs Actions to run.
+- Cloudflare Worker checks were failing 3 tests that still expected retired Companion/Learning/TruthGuard/Life Mathis/Frontier plans in the sellable catalog (they were retired on 2026-12-04 when only Business AI kept plans). Updated `test/routing.test.mjs` and `test/ai-plan-routing.test.mjs` to assert those sections stay empty and that admin overrides still pause Business plans; Worker code unchanged.
