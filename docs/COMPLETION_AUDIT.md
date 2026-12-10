@@ -200,7 +200,7 @@ And no: `rg "dictationRecording = true" app/src/main/java/com/bqsqwad/ai/ui/BQSq
    - Broadened natural prompt acceptance in `legacy-native.js` for Companion, Life Mathis, and Data Analyst workspaces while maintaining strict redirection for completely out-of-scope tasks (e.g. asking a companion to code an app).
    - Verified 22/22 unit and integration tests passing in Cloudflare Worker suite.
 
-## Release 1.0.25 (versionCode 26) — Version code recovery
+## Release 1.0.2 (versionCode 3)
 
-- `versionCode` had regressed from 25 (Release 1.0.24) back to 2 during later restructuring. Google Play rejects any upload whose version code is not higher than one already uploaded, so the code is now set to 26 (highest previous 25 + 1) and `versionName` to "1.0.25" in `app/build.gradle.kts`.
+- Set `versionCode = 3` and `versionName = "1.0.2"` in `app/build.gradle.kts` at the owner's request.
 - The previous build on `54c7908` did not fail on code: GitHub Actions never started its jobs because of an account billing / spending-limit block. Reviewed the unbuilt sign-in changes (`AuthPolicy.kt`, `BQSqwadApp.kt`, `AccountProtectionScreen.kt`, `AuthPolicyTest.kt`) for compile issues; none found. A full compile still needs Actions to run.
