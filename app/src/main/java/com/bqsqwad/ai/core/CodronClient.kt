@@ -18,18 +18,28 @@ import java.util.UUID
  * billing, workspaces, conversations and task state match the website.
  */
 class CodronClient {
-    class CodronException(message: String, val status: Int) : Exception(message)
+    class CodronException(message: String, val status: Int, val code: String = "") : Exception(message)
 
     private val base get() = ApiConfig.websiteBaseUrl.trimEnd('/')
 
-    private fun authToken(): String {
+    /** [refresh] forces a new Firebase ID token (used once after a 401). */
+    private fun authToken(refresh: Boolean = false): String {
         val user = FirebaseAuth.getInstance().currentUser ?: throw CodronException("Sign in is required.", 401)
-        return Tasks.await(user.getIdToken(false)).token ?: throw CodronException("Sign in is required.", 401)
+        return Tasks.await(user.getIdToken(refresh)).token ?: throw CodronException("Sign in is required.", 401)
     }
 
     suspend fun call(op: String, body: JSONObject = JSONObject(), readTimeoutMs: Int = 150_000): JSONObject =
+        try {
+            callOnce(op, body, readTimeoutMs, refreshToken = false)
+        } catch (e: CodronException) {
+            // Expired sign-in: refresh the Firebase token once and retry.
+            if (e.status == 401 && FirebaseAuth.getInstance().currentUser != null) callOnce(op, body, readTimeoutMs, refreshToken = true)
+            else throw e
+        }
+
+    private suspend fun callOnce(op: String, body: JSONObject, readTimeoutMs: Int, refreshToken: Boolean): JSONObject =
         withContext(Dispatchers.IO) {
-            val token = authToken()
+            val token = authToken(refreshToken)
             val c = (URL("$base/api/native/codron").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
@@ -44,8 +54,9 @@ class CodronClient {
                 val raw = (if (status in 200..299) c.inputStream else c.errorStream)
                     ?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
-                    val err = runCatching { JSONObject(raw).optString("error") }.getOrDefault("")
-                    throw CodronException(err.ifBlank { "BQ-Codron request failed." }, status)
+                    val j = runCatching { JSONObject(raw) }.getOrNull()
+                    val err = j?.optString("message").orEmpty().ifBlank { j?.optString("error").orEmpty() }
+                    throw CodronException(err.ifBlank { "BQ-Codron request failed." }, status, j?.optString("error").orEmpty())
                 }
                 JSONObject(raw.ifBlank { "{}" })
             } finally {
@@ -55,8 +66,12 @@ class CodronClient {
 
     suspend fun pricing() = call("pricing")
     suspend fun list(): JSONArray = call("list").optJSONArray("workspaces") ?: JSONArray()
-    suspend fun create(name: String, template: String): JSONObject =
-        call("create", JSONObject().put("name", name).put("template", template)).optJSONObject("workspace") ?: JSONObject()
+    /** Server replies { workspace: {...} }; older servers wrapped it twice, so unwrap either shape. */
+    suspend fun create(name: String, template: String): JSONObject {
+        var ws = call("create", JSONObject().put("name", name).put("template", template)).optJSONObject("workspace") ?: JSONObject()
+        if (!ws.has("id")) ws.optJSONObject("workspace")?.let { ws = it }
+        return ws
+    }
 
     suspend fun action(workspaceId: String, action: String, extra: JSONObject = JSONObject()): JSONObject =
         call("action", extra.put("workspaceId", workspaceId).put("action", action))
@@ -92,7 +107,6 @@ class CodronClient {
         maxCredits: Double,
         onEvent: (AgentEvent) -> Unit,
     ) = withContext(Dispatchers.IO) {
-        val token = authToken()
         val messages = JSONArray()
         val start = maxOf(0, history.length() - 39)
         for (i in start until history.length()) messages.put(history.get(i))
@@ -107,22 +121,33 @@ class CodronClient {
             .put("workspaceId", workspaceId)
             .put("requestId", UUID.randomUUID().toString())
             .put("autopilot", JSONObject().put("enabled", autopilot).put("hours", hours).put("maxCredits", maxCredits))
-        val c = (URL("$base/api/codron/agent").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 180_000 // a single tool step (install, build) can be quiet for a while
-            doOutput = true
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "text/event-stream")
+        fun open(refresh: Boolean): HttpURLConnection {
+            val token = authToken(refresh)
+            return (URL("$base/api/codron/agent").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = 180_000 // a single tool step (install, build) can be quiet for a while
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "text/event-stream")
+            }.also { conn -> conn.outputStream.use { it.write(body.toString().toByteArray()) } }
         }
+        var c = open(refresh = false)
         try {
-            c.outputStream.use { it.write(body.toString().toByteArray()) }
-            val status = c.responseCode
+            var status = c.responseCode
+            if (status == 401) {
+                // Expired sign-in: nothing ran yet, so refresh the token once and retry.
+                c.disconnect()
+                c = open(refresh = true)
+                status = c.responseCode
+            }
             if (status !in 200..299) {
                 val raw = c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                val code = runCatching { JSONObject(raw).optString("error") }.getOrDefault("")
-                throw CodronException(code.ifBlank { "BQ-Codron could not respond." }, status)
+                val j = runCatching { JSONObject(raw) }.getOrNull()
+                val code = j?.optString("error").orEmpty()
+                val msg = j?.optString("message").orEmpty()
+                throw CodronException(msg.ifBlank { code.ifBlank { "BQ-Codron could not respond." } }, status, code)
             }
             val toolNames = HashMap<String, String>()
             val toolDetail = HashMap<String, String>()

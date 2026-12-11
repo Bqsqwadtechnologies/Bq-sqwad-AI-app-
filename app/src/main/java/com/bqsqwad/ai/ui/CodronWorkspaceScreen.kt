@@ -316,15 +316,19 @@ private fun CodronAgentPane(client: CodronClient, wsId: String, pricing: JSONObj
                                 val lt = LiveTool(ev.id, ev.name, ev.detail, ev.done, ev.failed)
                                 liveTools = if (liveTools.any { it.id == ev.id }) liveTools.map { if (it.id == ev.id) lt else it } else liveTools + lt
                             }
-                            is AgentEvent.Error -> { error = "BQ-Codron hit a problem. Please try again." }
+                            is AgentEvent.Error -> { error = ev.message.ifBlank { "BQ-Codron hit a problem. Please try again." } }
                         }
                     }
                 }
             } catch (e: CodronClient.CodronException) {
                 when (e.status) {
-                    402 -> { error = "You're out of credits."; onTopUp() }
-                    409 -> { error = null } // someone else (background or another device) is driving; we follow along
-                    else -> { error = "BQ-Codron could not respond. Please try again." }
+                    401 -> { error = "Your sign-in expired. Please sign in again." }
+                    402 -> { error = e.message ?: "You're out of credits."; onTopUp() }
+                    409 -> {
+                        // AGENT_BUSY: background or another device is driving; we follow along.
+                        error = if (e.code == "AUTOPILOT_STOPPED") e.message else null
+                    }
+                    else -> { error = e.message?.takeIf { it.isNotBlank() } ?: "BQ-Codron could not respond. Please try again." }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -431,7 +435,7 @@ private fun CodronAgentPane(client: CodronClient, wsId: String, pricing: JSONObj
                 }
             }
             val out = pricing?.optJSONArray("items")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.firstOrNull { it.optString("key") == "agent_output_token" } }
-            Text("Agent work is billed per token" + (out?.let { " (output ${fmtCredits(it.optDouble("credits") * 1000)} credits / 1K)" } ?: "") + "; running time per minute.",
+            Text("Agent work is billed by tokens used" + (out?.let { " (output ${fmtCredits(it.optDouble("credits") * 1_000_000)} credits / 1M)" } ?: "") + "; running time in 10-minute blocks.",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
