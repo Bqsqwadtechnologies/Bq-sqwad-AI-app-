@@ -1151,6 +1151,7 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
     var legalCenter by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
     var fileBoxOpen by remember { mutableStateOf(false) }
+    var codronOpen by remember { mutableStateOf(false) }
     var pendingFileBoxAttachment by remember { mutableStateOf<PreparedChatAttachment?>(null) }
     var restoredChat by remember { mutableStateOf<Pair<String, List<HistoryMessage>>?>(null) }
     var drawerHistoryItems by remember(firebaseUser?.uid) { mutableStateOf<List<HistoryItem>>(emptyList()) }
@@ -1659,6 +1660,16 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                         NavigationDrawerItem(
                             modifier = Modifier.padding(horizontal = 10.dp),
                             shape = RoundedCornerShape(14.dp),
+                            label = { Text(if (firebaseUser == null) "BQ-Codron Workspace · 🔒 Sign in" else "BQ-Codron Workspace") },
+                            selected = codronOpen,
+                            onClick = { shellScope.launch { drawerState.close(); if (firebaseUser == null) { signInRequired = true; signUpRequired = false } else { codronOpen = true; fileBoxOpen = false; history = false; settings = false; connectorsOpen = false; helpOpen = false; plans = false; teamsOpen = false; workspace = null; featureHub = false } } },
+                            icon = { Icon(Icons.Default.Code, null) }
+                        )
+                    }
+                    item {
+                        NavigationDrawerItem(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            shape = RoundedCornerShape(14.dp),
                             label = { Text("Help & Support") },
                             selected = helpOpen,
                             onClick = { shellScope.launch {
@@ -1775,7 +1786,7 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
         } else {
             val showMainChat = !featureHub && featureSettings == null && advancedFeature == null &&
                 !plans && !helpOpen && !accountProtection && featureInfo == null && featurePrivacy == null &&
-                !legalCenter && !settings && !history && !fileBoxOpen && !connectorsOpen && !teamsOpen && workspace == null
+                !legalCenter && !settings && !history && !fileBoxOpen && !connectorsOpen && !teamsOpen && workspace == null && !codronOpen
             Box(Modifier.fillMaxSize()) {
                 MonthlyFeedbackPrompt(eligible = firebaseUser?.isAnonymous == false)
                 key(firebaseUser?.uid, chatSessionNonce) {
@@ -1887,6 +1898,10 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                         )
                     }
                 }
+            codronOpen -> CodronWorkspaceScreen(
+                onBack = { codronOpen = false },
+                onOpenCredits = { plansInitialSection = "credits"; plans = true }
+            )
             }
                 dailyFeatureAnnouncement?.takeIf { foregroundPushBanner.isNullOrBlank() }?.let { announcement ->
                     Surface(

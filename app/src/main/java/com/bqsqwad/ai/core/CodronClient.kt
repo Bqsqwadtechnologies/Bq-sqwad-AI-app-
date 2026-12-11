@@ -1,0 +1,169 @@
+package com.bqsqwad.ai.core
+
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+
+/**
+ * BQ-Codron coding workspace client. Uses the website's native API
+ * (/api/native/codron) and the shared agent stream (/api/codron/agent), so
+ * billing, workspaces, conversations and task state match the website.
+ */
+class CodronClient {
+    class CodronException(message: String, val status: Int) : Exception(message)
+
+    private val base get() = ApiConfig.websiteBaseUrl.trimEnd('/')
+
+    private fun authToken(): String {
+        val user = FirebaseAuth.getInstance().currentUser ?: throw CodronException("Sign in is required.", 401)
+        return Tasks.await(user.getIdToken(false)).token ?: throw CodronException("Sign in is required.", 401)
+    }
+
+    suspend fun call(op: String, body: JSONObject = JSONObject(), readTimeoutMs: Int = 150_000): JSONObject =
+        withContext(Dispatchers.IO) {
+            val token = authToken()
+            val c = (URL("$base/api/native/codron").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = readTimeoutMs
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Content-Type", "application/json")
+            }
+            try {
+                c.outputStream.use { it.write(body.put("op", op).toString().toByteArray()) }
+                val status = c.responseCode
+                val raw = (if (status in 200..299) c.inputStream else c.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    val err = runCatching { JSONObject(raw).optString("error") }.getOrDefault("")
+                    throw CodronException(err.ifBlank { "BQ-Codron request failed." }, status)
+                }
+                JSONObject(raw.ifBlank { "{}" })
+            } finally {
+                c.disconnect()
+            }
+        }
+
+    suspend fun pricing() = call("pricing")
+    suspend fun list(): JSONArray = call("list").optJSONArray("workspaces") ?: JSONArray()
+    suspend fun create(name: String, template: String): JSONObject =
+        call("create", JSONObject().put("name", name).put("template", template)).optJSONObject("workspace") ?: JSONObject()
+
+    suspend fun action(workspaceId: String, action: String, extra: JSONObject = JSONObject()): JSONObject =
+        call("action", extra.put("workspaceId", workspaceId).put("action", action))
+
+    suspend fun session(workspaceId: String, action: String = "get", includeMessages: Boolean = false): JSONObject =
+        call("session", JSONObject().put("workspaceId", workspaceId).put("action", action).put("includeMessages", includeMessages))
+
+    suspend fun accountCatalog(): JSONArray = call("account_catalog").optJSONArray("services") ?: JSONArray()
+    suspend fun accounts(action: String, service: String? = null, values: Map<String, String>? = null): JSONArray {
+        val body = JSONObject().put("action", action)
+        if (service != null) body.put("service", service)
+        if (values != null) body.put("values", JSONObject(values))
+        return call("accounts", body).optJSONArray("connected") ?: JSONArray()
+    }
+
+    /** Live events from one agent segment (for display; the server saves the authoritative conversation). */
+    sealed class AgentEvent {
+        data class Text(val delta: String) : AgentEvent()
+        data class Tool(val id: String, val name: String, val detail: String, val done: Boolean, val failed: Boolean = false) : AgentEvent()
+        data class Error(val message: String) : AgentEvent()
+    }
+
+    /**
+     * Run one agent segment. [history] is the saved UI-message list; the new user
+     * text is appended. Streams the AI SDK UI-message SSE format.
+     */
+    suspend fun runAgent(
+        workspaceId: String,
+        history: JSONArray,
+        text: String,
+        autopilot: Boolean,
+        hours: Int,
+        maxCredits: Double,
+        onEvent: (AgentEvent) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val token = authToken()
+        val messages = JSONArray()
+        val start = maxOf(0, history.length() - 39)
+        for (i in start until history.length()) messages.put(history.get(i))
+        messages.put(
+            JSONObject().put("id", UUID.randomUUID().toString()).put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
+        )
+        val body = JSONObject()
+            .put("id", workspaceId)
+            .put("trigger", "submit-message")
+            .put("messages", messages)
+            .put("workspaceId", workspaceId)
+            .put("requestId", UUID.randomUUID().toString())
+            .put("autopilot", JSONObject().put("enabled", autopilot).put("hours", hours).put("maxCredits", maxCredits))
+        val c = (URL("$base/api/codron/agent").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 180_000 // a single tool step (install, build) can be quiet for a while
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "text/event-stream")
+        }
+        try {
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            val status = c.responseCode
+            if (status !in 200..299) {
+                val raw = c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val code = runCatching { JSONObject(raw).optString("error") }.getOrDefault("")
+                throw CodronException(code.ifBlank { "BQ-Codron could not respond." }, status)
+            }
+            val toolNames = HashMap<String, String>()
+            val toolDetail = HashMap<String, String>()
+            c.inputStream.bufferedReader().use { reader ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val line = reader.readLine() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val data = line.removePrefix("data:").trim()
+                    if (data.isEmpty() || data == "[DONE]") continue
+                    val ev = runCatching { JSONObject(data) }.getOrNull() ?: continue
+                    when (ev.optString("type")) {
+                        "text-delta" -> onEvent(AgentEvent.Text(ev.optString("delta")))
+                        "tool-input-available" -> {
+                            val id = ev.optString("toolCallId")
+                            val name = ev.optString("toolName")
+                            val input = ev.optJSONObject("input") ?: JSONObject()
+                            val detail = listOf("path", "command", "query", "url", "port", "service", "question", "status_line")
+                                .firstNotNullOfOrNull { k -> input.opt(k)?.toString()?.takeIf { it.isNotBlank() } }.orEmpty()
+                            toolNames[id] = name; toolDetail[id] = detail
+                            onEvent(AgentEvent.Tool(id, name, detail.take(120), done = false))
+                        }
+                        "tool-output-available" -> {
+                            val id = ev.optString("toolCallId")
+                            onEvent(AgentEvent.Tool(id, toolNames[id].orEmpty(), toolDetail[id].orEmpty().take(120), done = true))
+                        }
+                        "tool-output-error" -> {
+                            val id = ev.optString("toolCallId")
+                            onEvent(AgentEvent.Tool(id, toolNames[id].orEmpty(), toolDetail[id].orEmpty().take(120), done = true, failed = true))
+                        }
+                        "error" -> onEvent(AgentEvent.Error(ev.optString("errorText", "BQ-Codron hit an error.")))
+                    }
+                }
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    companion object {
+        const val AUTOPILOT_CONTINUE =
+            "[autopilot] Continue the task. Re-read .codron/TASK.md for the plan and progress, then carry out the next steps. Call finish_task when everything is done and verified."
+    }
+}
