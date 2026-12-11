@@ -84,6 +84,8 @@ import androidx.compose.ui.layout.ContentScale
 import com.bqsqwad.ai.R
 import com.bqsqwad.ai.InAppNotificationBus
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
@@ -789,7 +791,10 @@ private fun AuthSurface(hideVideoControls: Boolean = false, content: @Composable
     var authVideoSurface by remember { mutableStateOf<AndroidSurface?>(null) }
     var authVideoPrepared by remember { mutableStateOf(false) }
     var authVideoPaused by remember { mutableStateOf(false) }
-    var authVideoMuted by remember { mutableStateOf(true) }
+    // Sound is on by default; a user's choice to mute is remembered on this device.
+    val authVideoContext = LocalContext.current
+    val authVideoPrefs = remember { authVideoContext.getSharedPreferences("bq_auth_video", Context.MODE_PRIVATE) }
+    var authVideoMuted by remember { mutableStateOf(authVideoPrefs.getBoolean("muted", false)) }
 
     LaunchedEffect(Unit) {
         runCatching { WorkspaceApiClient().publicAppConfig() }
@@ -922,10 +927,17 @@ private fun AuthSurface(hideVideoControls: Boolean = false, content: @Composable
                     }) { Text(if (authVideoPaused) "▶" else "Ⅱ", color = Color.White) }
                     TextButton(onClick = {
                         authVideoMuted = !authVideoMuted
+                        authVideoPrefs.edit().putBoolean("muted", authVideoMuted).apply()
                         authVideoPlayer?.let { player ->
                             runCatching { player.setVolume(if (authVideoMuted) 0f else 1f, if (authVideoMuted) 0f else 1f) }
                         }
-                    }) { Text(if (authVideoMuted) "🔇" else "🔊", color = Color.White) }
+                    }) {
+                        Text(
+                            if (authVideoMuted) "🔇" else "🔊",
+                            color = Color.White,
+                            modifier = Modifier.semantics { contentDescription = if (authVideoMuted) "Turn video sound on" else "Mute video" }
+                        )
+                    }
                 }
             }
         }
