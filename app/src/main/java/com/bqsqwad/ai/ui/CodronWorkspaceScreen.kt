@@ -33,6 +33,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bqsqwad.ai.core.CodronHandoff
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.bqsqwad.ai.core.CodronClient
 import com.bqsqwad.ai.core.CodronClient.AgentEvent
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +50,12 @@ import org.json.JSONObject
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CodronWorkspaceScreen(onBack: () -> Unit, onOpenCredits: () -> Unit) {
+fun CodronWorkspaceScreen(
+    onBack: () -> Unit,
+    onOpenCredits: () -> Unit,
+    initialPrompt: String? = null,
+    onInitialPromptConsumed: () -> Unit = {},
+) {
     val client = remember { CodronClient() }
     val scope = rememberCoroutineScope()
     var workspaces by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -60,6 +67,14 @@ fun CodronWorkspaceScreen(onBack: () -> Unit, onOpenCredits: () -> Unit) {
     var showCreate by remember { mutableStateOf(false) }
     var accountsOpen by remember { mutableStateOf(false) }
     var topup by remember { mutableStateOf(false) }
+    // Request handed over from Main Chat after the user tapped "Open workspace".
+    var handoff by remember { mutableStateOf(initialPrompt) }
+    var startPrompt by remember { mutableStateOf<String?>(null) }
+    var autoAskedCreate by remember { mutableStateOf(false) }
+    fun openWorkspace(ws: JSONObject) {
+        handoff?.let { startPrompt = it; handoff = null; onInitialPromptConsumed() }
+        open = ws
+    }
 
     fun load() {
         scope.launch {
@@ -73,6 +88,12 @@ fun CodronWorkspaceScreen(onBack: () -> Unit, onOpenCredits: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { load() }
+    LaunchedEffect(loading, pricing, handoff) {
+        if (handoff != null && !autoAskedCreate && !loading && pricing?.optBoolean("available", false) == true) {
+            autoAskedCreate = true
+            showCreate = true
+        }
+    }
     BackHandler { if (open != null) open = null else onBack() }
 
     if (topup) CreditTopupBottomSheet(onDismiss = { topup = false }, onPurchaseCompleted = { topup = false })
@@ -82,6 +103,8 @@ fun CodronWorkspaceScreen(onBack: () -> Unit, onOpenCredits: () -> Unit) {
     if (current != null) {
         CodronWorkspaceView(
             client = client, ws = current, pricing = pricing,
+            initialPrompt = startPrompt,
+            onInitialPromptSent = { startPrompt = null },
             onBack = { open = null; load() },
             onAccounts = { accountsOpen = true },
             onTopUp = { topup = true },
@@ -112,6 +135,20 @@ fun CodronWorkspaceScreen(onBack: () -> Unit, onOpenCredits: () -> Unit) {
                 }
                 !available -> Text("BQ-Codron workspaces are being set up. Please check back soon.")
                 else -> {
+                    handoff?.let { req ->
+                        Card(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("Your request from chat is ready to start", fontWeight = FontWeight.SemiBold)
+                                Text("“" + req.take(160) + "”", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("Create a new workspace for it, or tap one of your workspaces below and BQ-Codron will start there.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { handoff = null; onInitialPromptConsumed() }) { Text("Discard") }
+                                    TextButton(onClick = { showCreate = true }) { Text("New workspace") }
+                                }
+                            }
+                        }
+                    }
                     Button(onClick = { showCreate = true }, enabled = !creating) {
                         if (creating) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Add, null)
                         Spacer(Modifier.width(6.dp)); Text("New workspace")
@@ -120,7 +157,7 @@ fun CodronWorkspaceScreen(onBack: () -> Unit, onOpenCredits: () -> Unit) {
                     if (workspaces.isEmpty()) Text("No workspaces yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(workspaces, key = { it.optString("id") }) { ws ->
-                            Card(Modifier.fillMaxWidth().clickable { open = ws }) {
+                            Card(Modifier.fillMaxWidth().clickable { openWorkspace(ws) }) {
                                 Column(Modifier.padding(14.dp)) {
                                     Text(ws.optString("name"), fontWeight = FontWeight.SemiBold)
                                     Text("${templateLabel(pricing, ws.optString("template"))} · ${ws.optString("status")} · ${fmtCredits(ws.optDouble("creditsSpent", 0.0))} credits used",
@@ -134,12 +171,17 @@ fun CodronWorkspaceScreen(onBack: () -> Unit, onOpenCredits: () -> Unit) {
         }
     }
 
-    if (showCreate) CodronCreateDialog(pricing, onDismiss = { showCreate = false }) { name, template ->
+    if (showCreate) CodronCreateDialog(
+        pricing,
+        initialName = handoff?.let { CodronHandoff.suggestName(it) },
+        initialTemplate = handoff?.let { CodronHandoff.guessTemplate(it) },
+        onDismiss = { showCreate = false },
+    ) { name, template ->
         showCreate = false
         scope.launch {
             creating = true
             runCatching { client.create(name, template) }
-                .onSuccess { open = it; load() }
+                .onSuccess { openWorkspace(it); load() }
                 .onFailure { e ->
                     if ((e as? CodronClient.CodronException)?.message?.contains("credit", true) == true) topup = true
                     error = e.message ?: "Could not create the workspace."
@@ -163,13 +205,24 @@ private fun fmtCredits(v: Double): String = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CodronCreateDialog(pricing: JSONObject?, onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
+private fun CodronCreateDialog(
+    pricing: JSONObject?,
+    initialName: String? = null,
+    initialTemplate: String? = null,
+    onDismiss: () -> Unit,
+    onCreate: (String, String) -> Unit,
+) {
     val templates = remember(pricing) {
         val arr = pricing?.optJSONArray("templates") ?: JSONArray()
         (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
     }
-    var name by remember { mutableStateOf("My project") }
-    var template by remember { mutableStateOf(templates.firstOrNull()?.optString("id") ?: "react-vite") }
+    var name by remember { mutableStateOf(initialName ?: "My project") }
+    var template by remember {
+        mutableStateOf(
+            initialTemplate?.takeIf { id -> templates.any { it.optString("id") == id } }
+                ?: templates.firstOrNull()?.optString("id") ?: "react-vite"
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New workspace") },
@@ -214,6 +267,7 @@ private val QUICK_ACTIONS = listOf(
 private fun CodronWorkspaceView(
     client: CodronClient, ws: JSONObject, pricing: JSONObject?,
     onBack: () -> Unit, onAccounts: () -> Unit, onTopUp: () -> Unit,
+    initialPrompt: String? = null, onInitialPromptSent: () -> Unit = {},
 ) {
     val wsId = ws.optString("id")
     val scope = rememberCoroutineScope()
@@ -267,7 +321,7 @@ private fun CodronWorkspaceView(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    0 -> CodronAgentPane(client, wsId, pricing, onTopUp)
+                    0 -> CodronAgentPane(client, wsId, pricing, onTopUp, initialPrompt, onInitialPromptSent)
                     1 -> CodronFilesPane(client, wsId)
                     2 -> CodronTerminalPane(client, wsId)
                     else -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
@@ -279,7 +333,10 @@ private fun CodronWorkspaceView(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CodronAgentPane(client: CodronClient, wsId: String, pricing: JSONObject?, onTopUp: () -> Unit) {
+private fun CodronAgentPane(
+    client: CodronClient, wsId: String, pricing: JSONObject?, onTopUp: () -> Unit,
+    initialPrompt: String? = null, onInitialPromptSent: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     var history by remember { mutableStateOf(JSONArray()) }
     var session by remember { mutableStateOf<JSONObject?>(null) }
@@ -342,7 +399,18 @@ private fun CodronAgentPane(client: CodronClient, wsId: String, pricing: JSONObj
         }
     }
 
-    LaunchedEffect(wsId) { refresh(); if (session?.optBoolean("autopilot") == true) autopilot = true }
+    var initialSent by rememberSaveable(wsId) { mutableStateOf(false) }
+    LaunchedEffect(wsId) {
+        refresh()
+        if (session?.optBoolean("autopilot") == true) autopilot = true
+        // Start the request the user brought over from Main Chat (once).
+        val first = initialPrompt
+        if (!first.isNullOrBlank() && !initialSent) {
+            initialSent = true
+            onInitialPromptSent()
+            send(first)
+        }
+    }
 
     // Autopilot chaining and following background work.
     LaunchedEffect(wsId, busy) {

@@ -1152,6 +1152,7 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
     var history by remember { mutableStateOf(false) }
     var fileBoxOpen by remember { mutableStateOf(false) }
     var codronOpen by remember { mutableStateOf(false) }
+    var codronPrompt by remember { mutableStateOf<String?>(null) }
     var pendingFileBoxAttachment by remember { mutableStateOf<PreparedChatAttachment?>(null) }
     var restoredChat by remember { mutableStateOf<Pair<String, List<HistoryMessage>>?>(null) }
     var drawerHistoryItems by remember(firebaseUser?.uid) { mutableStateOf<List<HistoryItem>>(emptyList()) }
@@ -1813,7 +1814,8 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                         onRegisterCancelActiveWork = { cancelActiveWorkOnSignOut = it },
                         notificationsEnabled = notificationsEnabled,
                          incomingFileBoxAttachment = pendingFileBoxAttachment,
-                         onIncomingFileBoxAttachmentConsumed = { pendingFileBoxAttachment = null }
+                         onIncomingFileBoxAttachmentConsumed = { pendingFileBoxAttachment = null },
+                         openCodron = { request -> codronPrompt = request; codronOpen = true; fileBoxOpen = false; history = false; settings = false; connectorsOpen = false; helpOpen = false; plans = false; teamsOpen = false; workspace = null; featureHub = false }
                     )
                 }
                 if (!showMainChat) when {
@@ -1899,7 +1901,9 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                     }
                 }
             codronOpen -> CodronWorkspaceScreen(
-                onBack = { codronOpen = false },
+                onBack = { codronOpen = false; codronPrompt = null },
+                initialPrompt = codronPrompt,
+                onInitialPromptConsumed = { codronPrompt = null },
                 onOpenCredits = { plansInitialSection = "credits"; plans = true }
             )
             }
@@ -2862,7 +2866,7 @@ private fun BqHeaderIconButton(
 }
 
 @Composable
-private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: () -> Unit, openFeatures: () -> Unit, openSettings: () -> Unit, openPlans: () -> Unit, openCredits: () -> Unit, openFileBox: () -> Unit, openHistory: () -> Unit, openPlugins: () -> Unit, onLearnMore: () -> Unit, onPrivacy: () -> Unit, restoredChat: Pair<String, List<HistoryMessage>>?, onRestoredChatConsumed: () -> Unit, sharedText: String?, onSharedTextConsumed: () -> Unit, onRegisterCancelActiveWork: ((() -> Unit)?) -> Unit, notificationsEnabled: Boolean, incomingFileBoxAttachment: PreparedChatAttachment?, onIncomingFileBoxAttachmentConsumed: () -> Unit) {
+private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: () -> Unit, openFeatures: () -> Unit, openSettings: () -> Unit, openPlans: () -> Unit, openCredits: () -> Unit, openFileBox: () -> Unit, openHistory: () -> Unit, openPlugins: () -> Unit, onLearnMore: () -> Unit, onPrivacy: () -> Unit, restoredChat: Pair<String, List<HistoryMessage>>?, onRestoredChatConsumed: () -> Unit, sharedText: String?, onSharedTextConsumed: () -> Unit, onRegisterCancelActiveWork: ((() -> Unit)?) -> Unit, notificationsEnabled: Boolean, incomingFileBoxAttachment: PreparedChatAttachment?, onIncomingFileBoxAttachmentConsumed: () -> Unit, openCodron: (String) -> Unit = {}) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val clipboard = LocalClipboardManager.current
@@ -3020,6 +3024,7 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
     var speechBaseMessage by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf<List<PreparedChatAttachment>>(emptyList()) }
     var selectedModelKey by rememberSaveable { mutableStateOf("bq-7-star") }
+    var codronOffer by remember { mutableStateOf<String?>(null) }
     var chatIncludedInPlan by remember { mutableStateOf(false) }
     var planRefreshNonce by remember { mutableIntStateOf(0) }
     val signedInUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
@@ -3610,6 +3615,8 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
         val selectedAttachments = attachments
         attachments = emptyList()
         message = ""
+        // BQ-Codron: offer (never force) a workspace when the message is a build request.
+        codronOffer = if (selectedModelKey == "bq-codron" && CodronHandoff.looksLikeProjectRequest(text)) text else null
         val attachmentNames = selectedAttachments.joinToString(", ") { it.name }
         val displayText = if (attachmentNames.isBlank()) text else (text.ifBlank { "Please analyze these attachments." } + "\n📎 " + attachmentNames)
         val textParts = selectedAttachments.mapNotNull { a -> a.text?.let { "Attachment: " + a.name + "\n" + it } }
@@ -4790,6 +4797,28 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                     ) {
                         BqSqwadLoadingIndicator(Modifier.size(24.dp))
                         Spacer(Modifier.width(8.dp))
+                    }
+                }
+                codronOffer?.takeIf { selectedModelKey == "bq-codron" }?.let { request ->
+                    item(key = "codron-offer") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Build this in a BQ-Codron workspace?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text(
+                                    "A private cloud workspace where BQ-Codron writes, runs and tests the code and gives you a live preview. You'll see the price before anything is created.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { codronOffer = null }) { Text("Not now") }
+                                    Button(onClick = { codronOffer = null; openCodron(request) }) { Text("Open workspace") }
+                                }
+                            }
+                        }
                     }
                 }
                 error?.let { message ->
