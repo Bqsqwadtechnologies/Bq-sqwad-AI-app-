@@ -1083,7 +1083,8 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                         settingsCreditBalanceLabel = "Balance unavailable"
                     }
                 }
-            delay(30_000L)
+            delay(3 * 60_000L)
+            com.bqsqwad.ai.core.AppForeground.await()
         }
     }
     LaunchedEffect(firebaseUser?.uid) {
@@ -1104,7 +1105,8 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                 }?.let { editor.putString("accent_palette", it) }
                 editor.apply()
             }
-            delay(30_000L)
+            delay(5 * 60_000L)
+            com.bqsqwad.ai.core.AppForeground.await()
         }
     }
 
@@ -3276,7 +3278,8 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
                 runCatching { withContext(Dispatchers.IO) { WorkspaceApiClient().credits() } }
                     .onSuccess { applyCreditSnapshot(it) }
                     .onFailure { if (!creditBalanceLoaded) { creditBalanceLoaded = true; creditBalanceLabel = "Balance unavailable" } }
-                delay(30_000L)
+                delay(3 * 60_000L)
+                com.bqsqwad.ai.core.AppForeground.await()
             }
         }
     }

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.bqsqwad.ai.core.AppForeground
 import com.bqsqwad.ai.core.PresenceClient
 import com.bqsqwad.ai.seasonal.AppUpdateNotifier
 import com.bqsqwad.ai.seasonal.SeasonalLayer
@@ -65,14 +66,24 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** POST /presence/ping while the activity is started and the user is signed in. */
+    override fun onStart() {
+        super.onStart()
+        AppForeground.set(true)
+    }
+
+    override fun onStop() {
+        AppForeground.set(false)
+        super.onStop()
+    }
+
+    /** POST /presence/ping while the activity is started (every 10 minutes, to save Firebase quota). */
     private fun startPresenceHeartbeat() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 val client = PresenceClient()
                 while (isActive) {
                     runCatching { client.ping() }
-                    delay(30_000L)
+                    delay(10 * 60_000L)
                 }
             }
         }

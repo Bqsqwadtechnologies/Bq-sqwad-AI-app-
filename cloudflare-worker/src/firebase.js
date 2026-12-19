@@ -250,6 +250,23 @@ export async function deleteFirebaseAuthUser(uid) {
   return { ok: true };
 }
 
+/**
+ * Account-status reads are cached per Worker instance for 60 seconds so every
+ * request does not cost a Firestore read. Deletion still blocks access within
+ * a minute (Firebase also revokes the account's tokens on deletion).
+ */
+const ACCOUNT_STATUS_TTL_MS = 60_000;
+const accountStatusCache = new Map();
+async function readAccountStatus(uid) {
+  const now = Date.now();
+  const hit = accountStatusCache.get(uid);
+  if (hit && hit.until > now) return hit.value;
+  const value = await firestoreGet("userAccountStatus/" + uid);
+  if (accountStatusCache.size > 5000) accountStatusCache.clear();
+  accountStatusCache.set(uid, { value, until: now + ACCOUNT_STATUS_TTL_MS });
+  return value;
+}
+
 export async function verifyFirebaseUser(request) {
   const authorization = request.headers.get("authorization") || "";
   if (!authorization.startsWith("Bearer ")) throw new Error("Authentication required");
@@ -269,7 +286,7 @@ export async function verifyFirebaseUser(request) {
   if (!response.ok || !body.users?.[0]?.localId) throw new Error("Invalid or expired authentication token");
   const user = body.users[0];
   const uid = String(user.localId);
-  const accountStatus = await firestoreGet("userAccountStatus/" + uid);
+  const accountStatus = await readAccountStatus(uid);
   if (
     accountStatus?.status === "deleting" ||
     accountStatus?.status === "deleted" ||

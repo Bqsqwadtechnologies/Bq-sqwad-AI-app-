@@ -10,7 +10,8 @@ test("secret chats are authenticated, owner-scoped and ciphertext-only", async (
   const routes = source.slice(routeStart, routeEnd);
 
   const firebaseSource = await readFile(new URL("../src/firebase.js", import.meta.url), "utf8");
-  assert.match(firebaseSource, /const accountStatus = await firestoreGet\("userAccountStatus\/" \+ uid\)/);
+  assert.match(firebaseSource, /const value = await firestoreGet\("userAccountStatus\/" \+ uid\)/);
+  assert.match(firebaseSource, /const accountStatus = await readAccountStatus\(uid\)/);
   assert.match(firebaseSource, /accountStatus\?\.status === "deleting"/);
   assert.match(firebaseSource, /Boolean\(accountStatus\?\.authDeletionStartedAt\)/);
   assert.match(routes, /const user = await verifyFirebaseUser\(request\)/);

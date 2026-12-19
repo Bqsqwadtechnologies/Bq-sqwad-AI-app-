@@ -414,6 +414,7 @@ private fun CodronAgentPane(
 
     // Autopilot chaining and following background work.
     LaunchedEffect(wsId, busy) {
+        var lastHeartbeat = 0L
         while (!busy) {
             val s = session
             val running = s?.optString("status") == "running"
@@ -424,10 +425,15 @@ private fun CodronAgentPane(
                 send(CodronClient.AUTOPILOT_CONTINUE)
                 break
             }
-            delay(if (working || running) 8_000 else 30_000)
+            // Idle workspaces refresh rarely; nothing is fetched while the app is in the background.
+            delay(if (working || running) 15_000 else 120_000)
+            com.bqsqwad.ai.core.AppForeground.await()
             refresh(includeMessages = true)
-            if (session?.optBoolean("autopilot") == true && session?.optString("status") == "running")
+            if (session?.optBoolean("autopilot") == true && session?.optString("status") == "running" &&
+                System.currentTimeMillis() - lastHeartbeat >= 60_000) {
+                lastHeartbeat = System.currentTimeMillis()
                 runCatching { client.session(wsId, "heartbeat") }
+            }
         }
     }
 

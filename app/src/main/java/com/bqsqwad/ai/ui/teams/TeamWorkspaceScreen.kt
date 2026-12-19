@@ -335,7 +335,8 @@ fun TeamWorkspaceScreen(
         val currentProjectId = projectId
         if (!isActive || currentTeamId == null || currentProjectId == null) return@LaunchedEffect
         while (true) {
-            kotlinx.coroutines.delay(8_000)
+            kotlinx.coroutines.delay(20_000)
+            com.bqsqwad.ai.core.AppForeground.await()
             val tId = teamId ?: break
             val pId = projectId ?: break
             refreshMessages(tId, pId)

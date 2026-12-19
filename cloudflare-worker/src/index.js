@@ -101,55 +101,33 @@ async function requestKeyHash(value) {
  * Firestore document version, so parallel Worker isolates cannot overwrite
  * one another's counters. Fail closed if the authoritative store is offline.
  */
+/**
+ * Per-user request limit, counted in Worker memory. The old version did one
+ * Firestore read and one write on every request, which used most of the
+ * Firebase free quota. Each Worker instance now enforces the limit itself.
+ */
+const rateLimitWindows = new Map();
 async function enforceRateLimit(uid, limitOverride = null) {
   const limit = Math.max(1, Math.floor(Number(limitOverride || globalThis.__bqEnv?.RATE_LIMIT_PER_MINUTE || 60)));
-  const subjectHash = await requestKeyHash("bq-rate-limit:v1:" + String(uid || ""));
-  const path = "rateLimits/worker_" + subjectHash;
+  const key = String(uid || "") + ":" + limit;
   const now = Date.now();
-
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const current = await firestoreGet(path);
-    const startedAt = Number(current?.startedAt) || 0;
-    const active = startedAt > 0 && now - startedAt < 60_000;
-    const count = (active ? Math.max(0, Number(current?.count) || 0) : 0) + 1;
-    const windowStart = active ? startedAt : now;
-
-    if (count > limit) {
-      const retryAfter = Math.max(1, Math.ceil((60_000 - (now - windowStart)) / 1000));
-      throw Object.assign(new Error("rate_limited"), {
-        httpStatus: 429,
-        safeError: "rate_limited",
-        retryAfter
-      });
+  let entry = rateLimitWindows.get(key);
+  if (!entry || now - entry.startedAt >= 60_000) {
+    if (rateLimitWindows.size > 10000) {
+      for (const [k, v] of rateLimitWindows) if (now - v.startedAt >= 60_000) rateLimitWindows.delete(k);
     }
-
-    const write = {
-      path,
-      data: {
-        subjectHash,
-        count,
-        startedAt: windowStart,
-        expiresAt: new Date(windowStart + 2 * 60_000),
-        updatedAt: new Date(now)
-      },
-      ...(current ? { updateTime: current.__updateTime } : { create: true })
-    };
-    try {
-      await firestoreCommit([write]);
-      return;
-    } catch (error) {
-      if (attempt === 5) {
-        throw Object.assign(new Error("rate_limit_unavailable"), {
-          httpStatus: 503,
-          safeError: "rate_limit_unavailable"
-        });
-      }
-    }
+    entry = { startedAt: now, count: 0 };
+    rateLimitWindows.set(key, entry);
   }
-  throw Object.assign(new Error("rate_limit_unavailable"), {
-    httpStatus: 503,
-    safeError: "rate_limit_unavailable"
-  });
+  entry.count += 1;
+  if (entry.count > limit) {
+    const retryAfter = Math.max(1, Math.ceil((60_000 - (now - entry.startedAt)) / 1000));
+    throw Object.assign(new Error("rate_limited"), {
+      httpStatus: 429,
+      safeError: "rate_limited",
+      retryAfter
+    });
+  }
 }
 
 async function loadIdempotentResponse(request, user, path) {
@@ -1639,10 +1617,19 @@ async function ensureWelcomeCredits(user) {
   return false;
 }
 
-/** Legacy daily-free fields are retired and are never spendable or replenished. */
+/**
+ * Legacy daily-free fields are retired and are never spendable or replenished.
+ * Once an account is known to be clean, this Worker instance skips the check
+ * so it no longer costs a Firestore read on every request.
+ */
+const presenceWrittenAt = new Map();
+const legacyDailyRetired = new Set();
 async function applyConfiguredDailyFreeCredits(uid) {
+  if (legacyDailyRetired.has(uid)) return;
   const profile = await firestoreGet("users/" + uid);
   if (!profile) return;
+  if (legacyDailyRetired.size > 20000) legacyDailyRetired.clear();
+  legacyDailyRetired.add(uid);
   if (Number(profile.dailyFreeCredits || 0) > 0 || String(profile.dailyFreeCreditsDate || "")) {
     await firestoreSet("users/" + uid, {
       dailyFreeCredits: 0,
@@ -3737,6 +3724,12 @@ export default {
         await enforceRateLimit(user.uid, 60);
         const body = await readBody(request);
         const platform = String(body.platform || "android").slice(0, 32);
+        // Nothing reads presence often, so store it at most every 15 minutes per user
+        // (older app versions still ping every 30 seconds).
+        const last = presenceWrittenAt.get(user.uid) || 0;
+        if (Date.now() - last < 15 * 60_000) return json({ ok: true, lastSeen: new Date(last).toISOString() });
+        if (presenceWrittenAt.size > 10000) presenceWrittenAt.clear();
+        presenceWrittenAt.set(user.uid, Date.now());
         const presence = await writePresence(globalThis.__bqEnv, (documentPath, data) =>
           firestoreSet(documentPath, data, true), user.uid, platform);
         return json({ ok: true, ...presence });
