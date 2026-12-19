@@ -16,7 +16,15 @@ on:
       - 'gradlew.bat'
       - '.github/workflows/release-google-play.yml'
   workflow_dispatch:
-
+    inputs:
+      version_code:
+        description: "Version code (whole number, must be higher than the last upload). Leave blank to use the value in app/build.gradle.kts"
+        required: false
+        default: ""
+      version_name:
+        description: "Version name shown to users, e.g. 1.0.3. Leave blank to use the value in app/build.gradle.kts"
+        required: false
+        default: ""
 permissions:
   contents: read
 
@@ -28,6 +36,8 @@ jobs:
 
     env:
       KEYSTORE_PATH: ${{ github.workspace }}/app/release-upload.jks
+      VERSION_CODE: ${{ github.event.inputs.version_code }}
+      VERSION_NAME: ${{ github.event.inputs.version_name }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}

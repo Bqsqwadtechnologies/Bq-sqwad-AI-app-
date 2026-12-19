@@ -8,11 +8,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.bqsqwad.ai.core.PresenceClient
+import com.bqsqwad.ai.seasonal.AppUpdateNotifier
+import com.bqsqwad.ai.seasonal.SeasonalLayer
+import com.bqsqwad.ai.seasonal.SeasonalNotifications
 import com.bqsqwad.ai.ui.BQSqwadApp
 import com.bqsqwad.ai.ui.theme.BQSqwadTheme
 import kotlinx.coroutines.delay
@@ -41,14 +46,21 @@ class MainActivity : FragmentActivity() {
         }
         captureSharedText(intent)
         startPresenceHeartbeat()
+        // Christmas / New Year greetings and "new update is out" reminders.
+        runCatching { SeasonalNotifications.scheduleAll(this) }
+        AppUpdateNotifier.promptIfAvailable(this)
         setContent {
             BQSqwadTheme {
-                BQSqwadApp(
-                    modifier = Modifier,
-                    sharedText = sharedText,
-                    onSharedTextConsumed = { sharedText = null },
-                    openConnectorsNonce = openConnectorsNonce
-                )
+                Box(Modifier.fillMaxSize()) {
+                    BQSqwadApp(
+                        modifier = Modifier,
+                        sharedText = sharedText,
+                        onSharedTextConsumed = { sharedText = null },
+                        openConnectorsNonce = openConnectorsNonce
+                    )
+                    // Seasonal snow, countdown and letters; never blocks taps on the app.
+                    SeasonalLayer()
+                }
             }
         }
     }

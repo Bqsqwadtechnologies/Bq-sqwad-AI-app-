@@ -19,8 +19,10 @@ android {
         buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"GOOGLE_PLAY\"")
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.2"
+        // Version: edit the two fallback values below, or type them when you run the release
+        // workflow (Actions → Run workflow → version_code / version_name). The workflow value wins.
+        versionCode = System.getenv("VERSION_CODE")?.trim()?.toIntOrNull() ?: 3
+        versionName = System.getenv("VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() } ?: "1.0.2"
         val buildSha = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
         buildConfigField("String", "BUILD_SHA", "\"$buildSha\"")
     }
@@ -110,6 +112,8 @@ dependencies {
     implementation("io.github.thibaultbee.streampack:streampack-rtmp:3.2.0")
     implementation("io.github.thibaultbee.streampack:streampack-compose:3.2.0")
     implementation("androidx.biometric:biometric:1.1.0")
+    // Google Play in-app updates: tells users whenever a new version is out.
+    implementation("com.google.android.play:app-update:2.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")

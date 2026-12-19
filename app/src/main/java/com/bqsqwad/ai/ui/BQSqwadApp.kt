@@ -460,7 +460,7 @@ private fun SignInScreen(onOpenSignUp: () -> Unit, onAuthenticated: () -> Unit =
     var showForgot by remember { mutableStateOf(false) }
 
     AuthSurface(hideVideoControls = error != null) {
-        Text("BQ Sqwad AI", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        com.bqsqwad.ai.seasonal.SeasonalCap { Text("BQ Sqwad AI", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
         Text("Sign in to continue", color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         OutlinedTextField(
@@ -1521,7 +1521,7 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                             ) {
                                 BqLogo(50.dp)
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("BQ Sqwad AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    com.bqsqwad.ai.seasonal.SeasonalCap { Text("BQ Sqwad AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
                                     Text("The AI That Grows With You", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                     val currentDrawerUid = FirebaseAuth.getInstance().currentUser?.uid
                                     val drawerBirth = remember(currentDrawerUid) { BqLifecycleNotifications.birthTimestamp(context) }
@@ -1957,7 +1957,7 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                                 Modifier.weight(1f).padding(vertical = 9.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Text("BQ Sqwad AI", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                com.bqsqwad.ai.seasonal.SeasonalCap { Text("BQ Sqwad AI", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
                                 Text(banner, style = MaterialTheme.typography.bodySmall)
                             }
                             TextButton(onClick = { InAppNotificationBus.clear() }) { Text("Dismiss") }
