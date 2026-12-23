@@ -57,8 +57,9 @@ Publish these website changes through the existing Lovable-connected workflow.
 
 ## Google sign-in checklist (owner action; no rebuild for fingerprint registration)
 
-1. In Google Play Console, open **Test and release → App integrity → App signing**. Copy both SHA-1 and SHA-256 fingerprints from **App signing key certificate**, and also both fingerprints from **Upload key certificate**.
-2. In Firebase Console, open **Project settings → Your apps → com.bqsqwad.ai**. Add the Play app-signing SHA-1 and SHA-256, the upload-key SHA-1 and SHA-256, and the debug SHA-1 if debug builds are used.
+1. In Google Play Console, open **Test and release → App integrity → App signing**. Copy the **SHA-1** (and SHA-256) from **App signing key certificate**. This is the key Google uses for every copy installed from Play. The **Upload key certificate** is the CI key (`6A:62:F9:02:63:82:1B:FF:84:6E:27:2A:E1:CD:56:BA:6A:13:38:D5`, already registered). Ignore other fingerprints on that page.
+2. In Firebase Console, open **Project settings → Your apps** and pick the Android app **`com.bqsqwad.ai.app`** (the Play app ID). Do **not** use `com.bqsqwad.ai`; that is an old app entry and keys added there do nothing for the Play app. Click **Add fingerprint** and add the Play app-signing SHA-1 and SHA-256.
+   - If unsure which SHA-1 is needed, open the Play-installed app and tap **Continue with Google**: when the key is missing, the error message shows the exact SHA-1 and app ID to register.
 3. In Google Cloud Console, open **APIs & Services → OAuth consent screen**. Confirm the app is **In production** if it should be available to all users; if it is **Testing**, only listed test users can authenticate. Confirm the Web OAuth client referenced by `default_web_client_id` exists.
 4. Wait a few minutes, then sign out and retry Google sign-in from the Play-installed app.
 5. Only replace `app/google-services.json` after owner approval. Do not change package ID, signing, or release identifiers as part of this fix.

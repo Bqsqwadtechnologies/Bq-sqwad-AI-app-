@@ -533,7 +533,7 @@ private fun SignInScreen(onOpenSignUp: () -> Unit, onAuthenticated: () -> Unit =
                 notice = null
                 scope.launch {
                     try {
-                        withTimeout(15000) { performGoogleSignIn(context, auth) }
+                        withTimeout(120_000) { performGoogleSignIn(context, auth) }
                         android.util.Log.i("BQAuth", "Google sign-in completed")
                         notice = "Google sign-in successful."
                         onAuthenticated()
@@ -785,6 +785,13 @@ private fun applyAuthVideoCrop(view: TextureView, videoWidth: Int, videoHeight: 
 
 @Composable
 private fun AuthSurface(hideVideoControls: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    com.bqsqwad.ai.ui.theme.BQAuthLightTheme {
+        AuthSurfaceContent(hideVideoControls, content)
+    }
+}
+
+@Composable
+private fun AuthSurfaceContent(hideVideoControls: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var backgroundVideoUrl by remember { mutableStateOf<String?>(null) }
     var authVideoPlayer by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
@@ -892,7 +899,7 @@ private fun AuthSurface(hideVideoControls: Boolean = false, content: @Composable
         }
         Surface(
             Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background.copy(alpha = if (backgroundVideoUrl == null) 1f else 0.16f)
+            color = MaterialTheme.colorScheme.background.copy(alpha = if (backgroundVideoUrl == null) 1f else 0.72f)
         ) {
             Column(
                 Modifier.fillMaxSize().imePadding().padding(24.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -967,7 +974,11 @@ private fun friendlyAuthError(error: Throwable?): String {
     }
 }
 
+@Volatile
+private var appContextForAuth: Context? = null
+
 private suspend fun performGoogleSignIn(context: Context, auth: FirebaseAuth): com.google.firebase.auth.FirebaseUser {
+    appContextForAuth = context.applicationContext
     val credentialManager = CredentialManager.create(context)
 
     // This is the explicit Google button flow. It avoids presenting the
@@ -1014,13 +1025,19 @@ internal fun friendlyGoogleAuthError(error: Throwable): String {
     val chain = generateSequence(error) { it.cause }.take(8).toList()
     val details = chain.joinToString(" ") { it.message.orEmpty() }.lowercase()
     val types = chain.joinToString(" ") { it.javaClass.simpleName }.lowercase()
+    if (chain.any { it is kotlinx.coroutines.TimeoutCancellationException }) {
+        return "Google sign-in took too long. Check your connection and try again."
+    }
     if (types.contains("cancellation") || details.contains("user cancelled") || details.contains("user canceled")) return ""
-    if (details.contains("28444") || details.contains("developer console") || details.contains("error code 10") || details.contains("status code 10")) {
+    if (com.bqsqwad.ai.core.AuthPolicy.isGoogleConfigError(types, details)) {
         val issue = issueFrom(error)
         val ref = issue.refCode ?: java.util.UUID.randomUUID().toString().replace("-", "").take(8).uppercase()
         android.util.Log.w("BQAuth", "google_signin_config refCode=$ref")
         BqIssueReporter.report(issue.copy(refCode = ref), "/auth/google", "sign_in", safeCode = "google_signin_config")
-        return "Google sign-in is not available for this app version yet. Use your email and password, or contact support. Reference $ref."
+        val signing = com.bqsqwad.ai.core.AppSigningInfo.current(appContextForAuth)
+        android.util.Log.w("BQAuth", "google_signin_config package=${signing.packageName} sha1=${signing.sha1}")
+        return "Google sign-in isn't set up for this installed copy of the app yet. Use your email and password for now. " +
+            "Setup: add SHA-1 ${signing.sha1} to Firebase app ${signing.packageName}. Reference $ref."
     }
     if (types.contains("nocredential") || details.contains("no credential") || details.contains("no google account")) {
         return "Add a Google account to this phone, then try again."
@@ -1035,7 +1052,10 @@ internal fun friendlyGoogleAuthError(error: Throwable): String {
         val mapped = friendlyAuthError(error)
         if (mapped != "Sign-in could not be completed. Please try again.") return mapped
     }
-    return "Google sign-in could not be completed. Try again or use your email and password."
+    val kind = chain.firstOrNull { it.javaClass.name.contains("credentials", ignoreCase = true) }?.javaClass?.simpleName
+        ?: error.javaClass.simpleName
+    android.util.Log.w("BQAuth", "google_signin_unmapped type=$kind")
+    return "Google sign-in could not be completed ($kind). Try again or use your email and password."
 }
 
 @Composable

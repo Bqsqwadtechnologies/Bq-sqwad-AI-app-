@@ -34,6 +34,23 @@ object AuthPolicy {
     }
 
     /**
+     * True when Google/Credential Manager reports that this installed app's
+     * package + signing certificate is not registered for the project
+     * (DEVELOPER_ERROR, status 10, 28444, reauth failures caused by an
+     * unregistered signing key).
+     */
+    fun isGoogleConfigError(types: String, details: String): Boolean {
+        val t = types.lowercase()
+        val d = details.lowercase()
+        return d.contains("28444") || d.contains("developer console") || d.contains("developer_error") ||
+            d.contains("error code 10") || d.contains("status code 10") || Regex("""(^|\D)10: """).containsMatchIn(d) ||
+            d.contains("[16] account reauth failed") || d.contains("account reauth failed") ||
+            d.contains("not configured for this app") || d.contains("api key not valid") ||
+            d.contains("android client application") ||
+            t.contains("providerconfigurationexception")
+    }
+
+    /**
      * Maps an account-service error code / message to clear user copy.
      * [errorCode] is the SDK error code such as ERROR_WEAK_PASSWORD.
      */
@@ -68,6 +85,7 @@ object AuthPolicy {
                     lower.contains("credential is incorrect") -> "Incorrect email or password."
                 lower.contains("user-not-found") || lower.contains("no user record") -> "No account was found for that email. Create an account first."
                 lower.contains("too-many-requests") || lower.contains("blocked all requests") -> "Too many attempts. Please wait a moment and try again."
+                lower.contains("api key not valid") || lower.contains("android client application") -> "Sign-in isn't set up for this installed copy of the app yet. Please update the app or contact support."
                 else -> "Sign-in could not be completed. Please try again."
             }
         }

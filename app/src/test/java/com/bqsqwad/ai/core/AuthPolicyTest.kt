@@ -33,4 +33,14 @@ class AuthPolicyTest {
         assertEquals("Incorrect email or password.", AuthPolicy.authErrorMessage("ERROR_INVALID_CREDENTIAL", null))
         assertTrue(AuthPolicy.authErrorMessage(null, null, isNetwork = true).contains("internet"))
     }
+
+    @Test
+    fun detectsGoogleSigningKeyConfigurationErrors() {
+        assertTrue(AuthPolicy.isGoogleConfigError("getcredentialunknownexception", "[28444] developer console is not set up correctly."))
+        assertTrue(AuthPolicy.isGoogleConfigError("apiexception", "10: "))
+        assertTrue(AuthPolicy.isGoogleConfigError("getcredentialunknownexception", "[16] account reauth failed."))
+        assertTrue(AuthPolicy.isGoogleConfigError("getcredentialproviderconfigurationexception", ""))
+        assertTrue(!AuthPolicy.isGoogleConfigError("getcredentialcancellationexception", "user cancelled the selector"))
+        assertTrue(AuthPolicy.authErrorMessage(null, "Requests from this Android client application com.bqsqwad.ai.app are blocked.").contains("isn't set up"))
+    }
 }

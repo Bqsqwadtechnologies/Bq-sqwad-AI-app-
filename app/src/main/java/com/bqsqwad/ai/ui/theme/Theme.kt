@@ -225,3 +225,36 @@ fun BQSqwadTheme(content: @Composable () -> Unit) {
         )
     }
 }
+
+/**
+ * Sign-in and sign-up screens always use the light palette so new users see a
+ * bright, readable screen no matter which theme was last chosen on the device.
+ * Status/navigation bar icons switch to dark while these screens are shown and
+ * are restored when the user leaves them.
+ */
+@Composable
+fun BQAuthLightTheme(content: @Composable () -> Unit) {
+    val palette = lightPalette(accentForTheme("signature", false), "light")
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        DisposableEffect(view) {
+            val window = (view.context as? android.app.Activity)?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            val previousStatus = controller?.isAppearanceLightStatusBars
+            val previousNav = controller?.isAppearanceLightNavigationBars
+            controller?.isAppearanceLightStatusBars = true
+            controller?.isAppearanceLightNavigationBars = true
+            onDispose {
+                if (controller != null && previousStatus != null && previousNav != null) {
+                    controller.isAppearanceLightStatusBars = previousStatus
+                    controller.isAppearanceLightNavigationBars = previousNav
+                }
+            }
+        }
+    }
+    MaterialTheme(
+        colorScheme = paletteScheme(palette, false),
+        typography = Typography(),
+        content = content
+    )
+}
