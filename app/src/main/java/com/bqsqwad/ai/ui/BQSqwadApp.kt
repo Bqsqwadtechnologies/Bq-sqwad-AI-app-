@@ -1036,8 +1036,7 @@ internal fun friendlyGoogleAuthError(error: Throwable): String {
         BqIssueReporter.report(issue.copy(refCode = ref), "/auth/google", "sign_in", safeCode = "google_signin_config")
         val signing = com.bqsqwad.ai.core.AppSigningInfo.current(appContextForAuth)
         android.util.Log.w("BQAuth", "google_signin_config package=${signing.packageName} sha1=${signing.sha1}")
-        return "Google sign-in isn't set up for this installed copy of the app yet. Use your email and password for now. " +
-            "Setup details: app ${signing.packageName}, signing SHA-1 ${signing.sha1}. Reference $ref."
+        return "Google sign-in isn't available right now. Please sign in with your email and password, or try again later."
     }
     if (types.contains("nocredential") || details.contains("no credential") || details.contains("no google account")) {
         return "Add a Google account to this phone, then try again."
