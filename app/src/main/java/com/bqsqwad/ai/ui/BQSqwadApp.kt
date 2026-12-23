@@ -1054,7 +1054,7 @@ internal fun friendlyGoogleAuthError(error: Throwable): String {
     val kind = chain.firstOrNull { it.javaClass.name.contains("credentials", ignoreCase = true) }?.javaClass?.simpleName
         ?: error.javaClass.simpleName
     android.util.Log.w("BQAuth", "google_signin_unmapped type=$kind")
-    return "Google sign-in could not be completed ($kind). Try again or use your email and password."
+    return "Google sign-in could not be completed. Try again or use your email and password."
 }
 
 @Composable
