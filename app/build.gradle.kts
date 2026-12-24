@@ -104,6 +104,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-tasks:18.3.2")
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    // Classic Google account picker, used when Credential Manager has no Google account to offer.
+    implementation("com.google.android.gms:play-services-auth:21.5.1")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.android.billingclient:billing:9.1.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

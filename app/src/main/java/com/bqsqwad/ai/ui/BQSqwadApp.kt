@@ -36,6 +36,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -525,25 +526,21 @@ private fun SignInScreen(onOpenSignUp: () -> Unit, onAuthenticated: () -> Unit =
         Text("or", color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         val scope = rememberCoroutineScope()
+        val startGoogleSignIn = rememberGoogleSignInAction(
+            auth = auth,
+            flow = "sign-in",
+            onStart = { busy = true; error = null; notice = null },
+            onSuccess = {
+                notice = "Google sign-in successful."
+                onAuthenticated()
+            },
+            onFailure = { message -> error = message.takeIf { it.isNotBlank() } },
+            onFinished = { busy = false }
+        )
         OutlinedButton(
             onClick = {
                 android.util.Log.i("BQAuth", "Google sign-in button tapped")
-                busy = true
-                error = null
-                notice = null
-                scope.launch {
-                    try {
-                        withTimeout(120_000) { performGoogleSignIn(context, auth) }
-                        android.util.Log.i("BQAuth", "Google sign-in completed")
-                        notice = "Google sign-in successful."
-                        onAuthenticated()
-                    } catch (t: Throwable) {
-                        android.util.Log.e("BQAuth", "Google sign-in failed: ${t.javaClass.simpleName}", t)
-                        error = friendlyGoogleAuthError(t).takeIf { it.isNotBlank() }
-                    } finally {
-                        busy = false
-                    }
-                }
+                startGoogleSignIn()
             },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
@@ -644,25 +641,19 @@ private fun SignUpScreen(onBackToSignIn: () -> Unit, onAuthenticated: () -> Unit
             trailingIcon = { TextButton(onClick = { confirmVisible = !confirmVisible }) { Text(if (confirmVisible) "Hide" else "Show") } }
         )
 
-        val googleScope = rememberCoroutineScope()
+        val startGoogleSignUp = rememberGoogleSignInAction(
+            auth = auth,
+            flow = "sign-up",
+            onStart = { busy = true; error = null },
+            onSuccess = { onAuthenticated() },
+            onFailure = { message -> error = message.takeIf { it.isNotBlank() } },
+            onFinished = { busy = false }
+        )
 
         OutlinedButton(
             onClick = {
                 android.util.Log.i("BQAuth", "Google sign-up button tapped")
-                busy = true
-                error = null
-                googleScope.launch {
-                    try {
-                        performGoogleSignIn(context, auth)
-                        android.util.Log.i("BQAuth", "Google sign-up completed")
-                        onAuthenticated()
-                    } catch (t: Throwable) {
-                        android.util.Log.e("BQAuth", "Google sign-up failed: ${t.javaClass.simpleName}", t)
-                        error = friendlyGoogleAuthError(t)
-                    } finally {
-                        busy = false
-                    }
-                }
+                startGoogleSignUp()
             },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
@@ -977,30 +968,66 @@ private fun friendlyAuthError(error: Throwable?): String {
 @Volatile
 private var appContextForAuth: Context? = null
 
-private suspend fun performGoogleSignIn(context: Context, auth: FirebaseAuth): com.google.firebase.auth.FirebaseUser {
-    appContextForAuth = context.applicationContext
-    val credentialManager = CredentialManager.create(context)
+/** Thrown when the device cannot offer Google accounts through Credential Manager. */
+private class LegacyGoogleSignInRequired(cause: Throwable) : Exception("Google account picker fallback required", cause)
 
-    // This is the explicit Google button flow. It avoids presenting the
-    // generic Credential Manager sheet (which can include passkeys) and lets
-    // users add/re-authenticate a Google account when necessary.
+private fun googleWebClientId(context: Context): String {
+    // Must be the Web client ID (client_type 3) generated from google-services.json,
+    // never an Android client ID; Firebase only accepts tokens minted for it.
     val serverClientId = context.getString(R.string.default_web_client_id)
     if (serverClientId.isBlank()) {
         throw IllegalStateException("Google sign-in is temporarily unavailable. Please try again later.")
     }
-    val googleOption = GetSignInWithGoogleOption.Builder(serverClientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleOption)
+    return serverClientId
+}
+
+private suspend fun performGoogleSignIn(context: Context, auth: FirebaseAuth): com.google.firebase.auth.FirebaseUser {
+    appContextForAuth = context.applicationContext
+    val credentialManager = CredentialManager.create(context)
+    val serverClientId = googleWebClientId(context)
+
+    // 1) Every Google account on the device, not only accounts that used this app
+    //    before, and never silently auto-selected.
+    val googleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setServerClientId(serverClientId)
+        .setAutoSelectEnabled(false)
         .build()
 
-    val result = credentialManager.getCredential(context, request)
-    val credential = result.credential
+    val credential = try {
+        credentialManager.getCredential(
+            context,
+            GetCredentialRequest.Builder().addCredentialOption(googleIdOption).build()
+        ).credential
+    } catch (none: androidx.credentials.exceptions.NoCredentialException) {
+        // 2) Explicit "Sign in with Google" flow, which lets the user add or
+        //    re-authenticate an account on the phone.
+        try {
+            credentialManager.getCredential(
+                context,
+                GetCredentialRequest.Builder()
+                    .addCredentialOption(GetSignInWithGoogleOption.Builder(serverClientId).build())
+                    .build()
+            ).credential
+        } catch (stillNone: androidx.credentials.exceptions.NoCredentialException) {
+            throw LegacyGoogleSignInRequired(stillNone)
+        } catch (unsupported: androidx.credentials.exceptions.GetCredentialUnsupportedException) {
+            throw LegacyGoogleSignInRequired(unsupported)
+        }
+    } catch (unsupported: androidx.credentials.exceptions.GetCredentialUnsupportedException) {
+        throw LegacyGoogleSignInRequired(unsupported)
+    }
+
     if (credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         throw IllegalStateException("Google account credential was not returned.")
     }
-
     val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
-    val firebaseCredential = GoogleAuthProvider.getCredential(googleCredential.idToken, null)
+    return firebaseSignInWithGoogleIdToken(auth, googleCredential.idToken)
+}
+
+/** Exchanges a Google ID token for a Firebase session and refreshes the session token. */
+private suspend fun firebaseSignInWithGoogleIdToken(auth: FirebaseAuth, googleIdToken: String): com.google.firebase.auth.FirebaseUser {
+    val firebaseCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
     val authResult = suspendCancellableCoroutine<com.google.firebase.auth.AuthResult> { continuation ->
         val task = auth.signInWithCredential(firebaseCredential)
         task.addOnCompleteListener { completed ->
@@ -1017,8 +1044,100 @@ private suspend fun performGoogleSignIn(context: Context, auth: FirebaseAuth): c
         }
         continuation.invokeOnCancellation { }
     }
-    return authResult.user
+    val user = authResult.user
         ?: throw IllegalStateException("Your BQ Sqwad AI account could not be signed in.")
+    // Force a fresh ID token so the first account sync (/api/native/me) sees the new session.
+    runCatching { withContext(Dispatchers.IO) { Tasks.await(user.getIdToken(true)) } }
+        .onFailure { android.util.Log.w("BQAuth", "Fresh ID token after Google sign-in failed: ${it.javaClass.simpleName}") }
+    return user
+}
+
+@Suppress("DEPRECATION")
+private fun legacyGoogleSignInIntent(context: Context): Intent {
+    val options = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
+        com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN
+    )
+        .requestIdToken(googleWebClientId(context))
+        .requestEmail()
+        .build()
+    return com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, options).signInIntent
+}
+
+@Suppress("DEPRECATION")
+private suspend fun completeLegacyGoogleSignIn(auth: FirebaseAuth, data: Intent?): com.google.firebase.auth.FirebaseUser {
+    val account = withContext(Dispatchers.IO) {
+        try {
+            Tasks.await(com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(data))
+        } catch (wrapped: java.util.concurrent.ExecutionException) {
+            throw wrapped.cause ?: wrapped
+        }
+    }
+    val idToken = account?.idToken
+        ?: throw IllegalStateException("Google account credential was not returned.")
+    return firebaseSignInWithGoogleIdToken(auth, idToken)
+}
+
+/**
+ * Google button action shared by sign-in and sign-up: Credential Manager first,
+ * then the classic Google account picker on devices where Credential Manager
+ * has no Google account to offer.
+ */
+@Composable
+private fun rememberGoogleSignInAction(
+    auth: FirebaseAuth,
+    flow: String,
+    onStart: () -> Unit,
+    onSuccess: () -> Unit,
+    onFailure: (String) -> Unit,
+    onFinished: () -> Unit
+): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val currentSuccess by rememberUpdatedState(onSuccess)
+    val currentFailure by rememberUpdatedState(onFailure)
+    val currentFinished by rememberUpdatedState(onFinished)
+    val legacyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        scope.launch {
+            try {
+                if (result.resultCode != android.app.Activity.RESULT_OK && result.data == null) {
+                    android.util.Log.i("BQAuth", "Google $flow picker dismissed")
+                    return@launch
+                }
+                completeLegacyGoogleSignIn(auth, result.data)
+                android.util.Log.i("BQAuth", "Google $flow completed (account picker)")
+                currentSuccess()
+            } catch (t: Throwable) {
+                android.util.Log.e("BQAuth", "Google $flow failed (account picker): ${t.javaClass.simpleName}", t)
+                currentFailure(friendlyGoogleAuthError(t))
+            } finally {
+                currentFinished()
+            }
+        }
+    }
+    return {
+        onStart()
+        scope.launch {
+            var handedOff = false
+            try {
+                withTimeout(120_000) { performGoogleSignIn(context, auth) }
+                android.util.Log.i("BQAuth", "Google $flow completed")
+                currentSuccess()
+            } catch (fallback: LegacyGoogleSignInRequired) {
+                android.util.Log.i("BQAuth", "Google $flow: opening account picker fallback")
+                val intent = runCatching { legacyGoogleSignInIntent(context) }.getOrNull()
+                if (intent != null && runCatching { legacyLauncher.launch(intent) }.isSuccess) {
+                    handedOff = true
+                } else {
+                    currentFailure(friendlyGoogleAuthError(fallback.cause ?: fallback))
+                }
+            } catch (t: Throwable) {
+                android.util.Log.e("BQAuth", "Google $flow failed: ${t.javaClass.simpleName}", t)
+                currentFailure(friendlyGoogleAuthError(t))
+            } finally {
+                if (!handedOff) currentFinished()
+            }
+        }
+    }
 }
 
 internal fun friendlyGoogleAuthError(error: Throwable): String {
@@ -1029,6 +1148,11 @@ internal fun friendlyGoogleAuthError(error: Throwable): String {
         return "Google sign-in took too long. Check your connection and try again."
     }
     if (types.contains("cancellation") || details.contains("user cancelled") || details.contains("user canceled")) return ""
+    val playStatus = chain.filterIsInstance<com.google.android.gms.common.api.ApiException>().firstOrNull()?.statusCode
+    if (playStatus == 12501 || playStatus == com.google.android.gms.common.api.CommonStatusCodes.CANCELED) return ""
+    if (playStatus == com.google.android.gms.common.api.CommonStatusCodes.NETWORK_ERROR) {
+        return "You are offline. Check your Wi-Fi or mobile data and try again."
+    }
     if (com.bqsqwad.ai.core.AuthPolicy.isGoogleConfigError(types, details)) {
         val issue = issueFrom(error)
         val ref = issue.refCode ?: java.util.UUID.randomUUID().toString().replace("-", "").take(8).uppercase()
