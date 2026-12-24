@@ -107,6 +107,14 @@ class WorkspaceApiClient {
         }
     }
 
+    private fun fileBoxUrl(action: String = "", id: String = ""): String {
+        val query = buildList {
+            if (action.isNotBlank()) add("action=" + java.net.URLEncoder.encode(action, "UTF-8"))
+            if (id.isNotBlank()) add("id=" + java.net.URLEncoder.encode(id, "UTF-8"))
+        }.joinToString("&")
+        return ApiConfig.websiteBaseUrl.trimEnd('/') + "/api/native/files" + (if (query.isBlank()) "" else "?$query")
+    }
+
     private suspend fun request(path:String, method:String="POST", payload:JSONObject=JSONObject()):JSONObject = withContext(Dispatchers.IO) {
         ensureNetworkAvailable()
         val user=FirebaseAuth.getInstance().currentUser ?: error("Sign in is required")
@@ -115,7 +123,8 @@ class WorkspaceApiClient {
             // Absolute website URLs (Google Play billing) bypass the app service origin.
             val target = if (path.startsWith("https://")) path else baseUrl + path
             val c=(URL(target).openConnection() as HttpURLConnection).apply {
-                requestMethod=method; connectTimeout=if (path.startsWith("/file-box")) 15000 else 6500; readTimeout=if (path == "/ai" || path == "/ai/stream" || path == "/ai/vision" || path == "/web-search") 120000 else if (path.startsWith("/file-box")) 45000 else 10000; doInput=true
+                val isFileBox = path.startsWith("/file-box") || path.contains("/api/native/files")
+                requestMethod=method; connectTimeout=if (isFileBox) 15000 else 6500; readTimeout=if (path == "/ai" || path == "/ai/stream" || path == "/ai/vision" || path == "/web-search") 120000 else if (isFileBox) 45000 else 10000; doInput=true
                 if(method!="GET"){doOutput=true;setRequestProperty("Content-Type","application/json")}
                 setRequestProperty("Authorization","Bearer $token")
                 if (path == "/chat-background" || (path == "/credits" && method == "GET")) {
@@ -288,18 +297,29 @@ class WorkspaceApiClient {
         require(wavBytes.size in 44..4_000_000) { "The recording is empty or too large. Record a shorter message and retry." }
         val user = FirebaseAuth.getInstance().currentUser ?: error("Sign in is required to transcribe audio.")
         val token = Tasks.await(user.getIdToken(false)).token ?: error("Authentication token unavailable. Sign in again.")
-        val connection = (URL(baseUrl + "/ai/transcribe").openConnection() as HttpURLConnection).apply {
+        // Voice notes go to the website backend (multipart "file" field), never to the legacy service origin.
+        val boundary = "BQSqwadAudio" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val multipartHead = ("--$boundary\r\n" +
+            "Content-Disposition: form-data; name=\"file\"; filename=\"dictation.wav\"\r\n" +
+            "Content-Type: audio/wav\r\n\r\n").toByteArray(Charsets.UTF_8)
+        val multipartTail = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+        val connection = (URL(ApiConfig.websiteBaseUrl.trimEnd('/') + "/api/transcribe").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10_000
             readTimeout = 120_000
             doInput = true
             doOutput = true
+            setFixedLengthStreamingMode(multipartHead.size + wavBytes.size + multipartTail.size)
             setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Content-Type", "audio/wav")
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             setRequestProperty("X-BQ-Audio-Duration-Seconds", durationSeconds.coerceIn(1, 25).toString())
         }
         val statusAndBody = try {
-            connection.outputStream.use { it.write(wavBytes) }
+            connection.outputStream.use {
+                it.write(multipartHead)
+                it.write(wavBytes)
+                it.write(multipartTail)
+            }
             val status = connection.responseCode
             val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -310,8 +330,9 @@ class WorkspaceApiClient {
         val (status, raw) = statusAndBody
         val body = runCatching { JSONObject(raw) }.getOrNull()
         if (status !in 200..299) {
-            val code = body?.optString("error").orEmpty().lowercase()
+            val code = (body?.optString("code").orEmpty().ifBlank { body?.optString("error").orEmpty() }).lowercase()
             error(when {
+                code == "audio_empty" -> "That recording was too short. Hold the mic a little longer and try again."
                 code == "out_of_credits" || code == "insufficient_credits" || status == 402 -> "Your current usage allowance is unavailable for dictation. Review plans and billing to continue."
                 code == "consent_required" -> "Please review and accept the required BQ Sqwad AI terms to use dictation."
                 code == "dictation_disabled" -> "Dictation is temporarily unavailable. Try again later."
@@ -379,7 +400,7 @@ class WorkspaceApiClient {
     suspend fun uploadFileBoxAsset(title: String, fileName: String, contentType: String, bytes: ByteArray): JSONObject = withContext(Dispatchers.IO) {
         require(bytes.isNotEmpty()) { "Choose a non-empty file." }
         require(bytes.size <= 25 * 1024 * 1024) { "Files must be 25 MB or smaller." }
-        val metadata = request("/file-box/upload-url", payload = JSONObject().apply {
+        val metadata = request(fileBoxUrl("upload-url"), payload = JSONObject().apply {
             put("title", title.take(180))
             put("fileName", fileName.take(160))
             put("contentType", contentType.take(120))
@@ -390,8 +411,7 @@ class WorkspaceApiClient {
         val user = FirebaseAuth.getInstance().currentUser ?: error("Sign in is required")
         val token = Tasks.await(user.getIdToken(false)).token ?: error("Authentication token unavailable")
         val sha1 = java.security.MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02x".format(it) }
-        val path = "/file-box/upload?id=" + java.net.URLEncoder.encode(id, "UTF-8")
-        val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(fileBoxUrl("upload", id)).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15000
             readTimeout = 120000
@@ -412,15 +432,14 @@ class WorkspaceApiClient {
         } finally {
             connection.disconnect()
         }
-        request("/file-box/finalize", payload = JSONObject().put("id", id))
+        request(fileBoxUrl("finalize"), payload = JSONObject().put("id", id))
     }
 
     suspend fun downloadFileBoxAsset(id: String): ByteArray = withContext(Dispatchers.IO) {
         ensureNetworkAvailable()
         val user = FirebaseAuth.getInstance().currentUser ?: error("Sign in is required")
         val token = Tasks.await(user.getIdToken(false)).token ?: error("Authentication token unavailable")
-        val path = "/file-box/download?id=" + java.net.URLEncoder.encode(id, "UTF-8")
-        val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(fileBoxUrl("download", id)).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10000
             readTimeout = 60000
@@ -449,13 +468,13 @@ class WorkspaceApiClient {
         }
     }
 
-    suspend fun fileBox(): JSONObject = request("/file-box", "GET")
+    suspend fun fileBox(): JSONObject = request(fileBoxUrl(), "GET")
     suspend fun saveFileBoxItem(title: String, content: String, mimeType: String = "text/plain"): JSONObject =
-        request("/file-box", payload = JSONObject().put("title", title).put("content", content).put("mimeType", mimeType))
+        request(fileBoxUrl("save"), payload = JSONObject().put("title", title).put("content", content).put("mimeType", mimeType))
     suspend fun deleteFileBoxItem(id: String): JSONObject =
-        request("/file-box?id=" + java.net.URLEncoder.encode(id, "UTF-8"), "DELETE")
+        request(fileBoxUrl(id = id), "DELETE")
     suspend fun setFileBoxRetentionDays(days: Int): JSONObject =
-        request("/file-box/settings", payload = JSONObject().put("retentionDays", days))
+        request(fileBoxUrl("settings"), payload = JSONObject().put("retentionDays", days))
     suspend fun projects(): JSONObject = request("/projects", "GET")
     suspend fun saveProject(id: String? = null, title: String, description: String = "", content: String = ""): JSONObject =
         request("/projects", payload = JSONObject().apply {

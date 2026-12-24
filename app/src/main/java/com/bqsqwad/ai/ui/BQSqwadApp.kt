@@ -113,7 +113,6 @@ import com.bqsqwad.ai.core.*
 import com.bqsqwad.ai.domain.Workspace
 import io.github.thibaultbee.streampack.compose.SourcePreview
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
 import com.google.firebase.messaging.FirebaseMessaging
@@ -1372,42 +1371,14 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
         onDispose { entitlementLifecycleOwner?.lifecycle?.removeObserver(observer) }
     }
 
-    DisposableEffect(firebaseUser?.uid) {
-        val uid = firebaseUser?.uid
-        if (uid.isNullOrBlank()) {
-            onDispose { }
-        } else {
-            // Firestore listener setup is optional for first paint. A transient SDK
-            // initialization/configuration problem must not crash the entire Compose shell.
-            val listener = runCatching {
-                com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                    .collection("entitlements")
-                    .document(uid)
-                    .collection("plans")
-                    .addSnapshotListener { snapshot, error ->
-                        if (error == null && snapshot != null) entitlementRefreshNonce++
-                    }
-            }.getOrNull()
-            val testListener = runCatching {
-                com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                    .collection("adminPlanTest")
-                    .document(uid)
-                    .addSnapshotListener { snapshot, error ->
-                        if (error == null && snapshot != null) entitlementRefreshNonce++
-                    }
-            }.getOrNull()
-            val rootListener = runCatching {
-                com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                    .collection("entitlements")
-                    .document(uid)
-                    .addSnapshotListener { snapshot, error ->
-                        if (error == null && snapshot != null) entitlementRefreshNonce++
-                    }
-            }.getOrNull()
-            onDispose {
-                runCatching { listener?.remove() }
-                runCatching { testListener?.remove() }
-                runCatching { rootListener?.remove() }
+    // Plan changes are picked up from the website backend (/api/native/entitlements via EntitlementsClient),
+    // never by reading the database directly from the phone. Refresh every 60 seconds while signed in;
+    // resuming the app also refreshes (see the lifecycle observer above).
+    LaunchedEffect(firebaseUser?.uid) {
+        if (!firebaseUser?.uid.isNullOrBlank()) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000)
+                entitlementRefreshNonce++
             }
         }
     }
@@ -3196,35 +3167,12 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
                 }
         } else chatIncludedInPlan = false
     }
-    DisposableEffect(signedInUid) {
-        if (signedInUid.isBlank()) return@DisposableEffect onDispose { }
-        val registration = runCatching {
-            FirebaseFirestore.getInstance()
-                .collection("entitlements").document(signedInUid).collection("plans")
-                .addSnapshotListener { snapshot, error ->
-                    runCatching {
-                        if (error != null || snapshot == null) {
-                            chatIncludedInPlan = false
-                        } else {
-                            val now = System.currentTimeMillis()
-                            chatIncludedInPlan = snapshot.documents.any { document ->
-                                val state = document.get("state") as? String ?: ""
-                                val expiry = parseEntitlementExpiryMillis(document.get("expiresAt"))
-                                val features = document.get("includedFeatures") as? List<*>
-                                state in listOf("active", "trialing", "grace") &&
-                                    (expiry == null || expiry > now) &&
-                                    features.orEmpty().any { (it?.toString() ?: "").lowercase() in setOf("chat", "main_chat", "*") }
-                            }
-                        }
-                    }.onFailure {
-                        chatIncludedInPlan = false
-                    }
-                }
-        }.onFailure {
-            chatIncludedInPlan = false
-        }.getOrNull()
-        onDispose {
-            runCatching { registration?.remove() }
+    LaunchedEffect(signedInUid) {
+        if (signedInUid.isNotBlank()) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000)
+                planRefreshNonce++
+            }
         }
     }
     var pastedTextPreview by remember { mutableStateOf<String?>(null) }
