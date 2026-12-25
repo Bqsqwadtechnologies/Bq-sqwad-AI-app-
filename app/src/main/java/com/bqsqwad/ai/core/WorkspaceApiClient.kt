@@ -107,6 +107,10 @@ class WorkspaceApiClient {
         }
     }
 
+    /** AI Companion now runs on the website backend, not the legacy Worker. */
+    private fun companionUrl(path: String): String =
+        ApiConfig.websiteBaseUrl.trimEnd('/') + "/api/native/companion/" + path
+
     private fun fileBoxUrl(action: String = "", id: String = ""): String {
         val query = buildList {
             if (action.isNotBlank()) add("action=" + java.net.URLEncoder.encode(action, "UTF-8"))
@@ -124,7 +128,7 @@ class WorkspaceApiClient {
             val target = if (path.startsWith("https://")) path else baseUrl + path
             val c=(URL(target).openConnection() as HttpURLConnection).apply {
                 val isFileBox = path.startsWith("/file-box") || path.contains("/api/native/files")
-                requestMethod=method; connectTimeout=if (isFileBox) 15000 else 6500; readTimeout=if (path == "/ai" || path == "/ai/stream" || path == "/ai/vision" || path == "/web-search") 120000 else if (isFileBox) 45000 else 10000; doInput=true
+                requestMethod=method; connectTimeout=if (isFileBox) 15000 else 6500; readTimeout=if (path == "/ai" || path == "/ai/stream" || path == "/ai/vision" || path == "/web-search" || path.endsWith("/api/native/companion/chat") || path.endsWith("/api/native/companion/checkin")) 120000 else if (isFileBox) 45000 else 10000; doInput=true
                 if(method!="GET"){doOutput=true;setRequestProperty("Content-Type","application/json")}
                 setRequestProperty("Authorization","Bearer $token")
                 if (path == "/chat-background" || (path == "/credits" && method == "GET")) {
@@ -285,10 +289,10 @@ class WorkspaceApiClient {
     suspend fun setMemoryEnabled(enabled:Boolean):JSONObject =
         request(memoryUrl, payload=JSONObject().put("action","toggle").put("enabled",enabled))
 
-    suspend fun companionMemory():JSONObject = request("/companion/memory","GET")
+    suspend fun companionMemory():JSONObject = request(companionUrl("memory"),"GET")
 
     suspend fun setCompanionMemoryEnabled(enabled:Boolean):JSONObject =
-        request("/companion/memory",payload=JSONObject().put("enabled",enabled))
+        request(companionUrl("memory"),payload=JSONObject().put("enabled",enabled))
 
     suspend fun clearMemory():JSONObject = request(memoryUrl, payload=JSONObject().put("action","clear"))
 
@@ -1110,25 +1114,25 @@ class WorkspaceApiClient {
             if (!system.isNullOrBlank()) put("system", system.take(12000))
         })
 
-    suspend fun companionCatalog(): JSONObject = request("/companion/catalog", "GET")
-    suspend fun companionProfile(): JSONObject = request("/companion/profile", "GET")
-    suspend fun saveCompanionProfile(profile: JSONObject): JSONObject = request("/companion/profile", "PUT", profile)
-    suspend fun companionHistory(): JSONObject = request("/companion/history", "GET")
-    suspend fun clearCompanionHistory(): JSONObject = request("/companion/history", "DELETE")
+    suspend fun companionCatalog(): JSONObject = request(companionUrl("catalog"), "GET")
+    suspend fun companionProfile(): JSONObject = request(companionUrl("profile"), "GET")
+    suspend fun saveCompanionProfile(profile: JSONObject): JSONObject = request(companionUrl("profile"), "PUT", profile)
+    suspend fun companionHistory(): JSONObject = request(companionUrl("history"), "GET")
+    suspend fun clearCompanionHistory(): JSONObject = request(companionUrl("history"), "DELETE")
     suspend fun companionChat(message: String, personality: String? = null, webSearch: Boolean = false): JSONObject =
-        request("/companion/chat", payload=JSONObject().apply {
+        request(companionUrl("chat"), payload=JSONObject().apply {
             put("message", message.take(12000))
             if (!personality.isNullOrBlank()) put("personality", personality.take(40))
             if (webSearch) put("webSearch", true)
         })
-    suspend fun companionCheckins(): JSONObject = request("/companion/checkins", "GET")
+    suspend fun companionCheckins(): JSONObject = request(companionUrl("checkins"), "GET")
     suspend fun companionCheckin(prompt: String, personality: String? = null): JSONObject =
-        request("/companion/checkin", payload=JSONObject().apply {
+        request(companionUrl("checkin"), payload=JSONObject().apply {
             put("prompt", prompt.take(500))
             if (!personality.isNullOrBlank()) put("personality", personality.take(40))
         })
-    suspend fun companionSettings(): JSONObject = request("/companion/settings", "GET")
-    suspend fun saveCompanionSettings(settings: JSONObject): JSONObject = request("/companion/settings", "PUT", settings)
+    suspend fun companionSettings(): JSONObject = request(companionUrl("settings"), "GET")
+    suspend fun saveCompanionSettings(settings: JSONObject): JSONObject = request(companionUrl("settings"), "PUT", settings)
 
     suspend fun learningCatalog(): JSONObject = request("/learning/catalog", "GET")
 
