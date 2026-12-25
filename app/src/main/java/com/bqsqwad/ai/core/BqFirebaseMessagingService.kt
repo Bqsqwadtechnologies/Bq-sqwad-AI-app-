@@ -34,7 +34,7 @@ class BqFirebaseMessagingService : FirebaseMessagingService() {
         private const val REMINDERS_CHANNEL_ID = "bq_sqwad_reminders"
         private const val BIRTHDAY_CHANNEL_ID = "bq_sqwad_birthday"
         private const val LIVE_CHANNEL_ID = "bq_live_media"
-        private const val BASE_PATH = "/notifications/token"
+        private const val NOTIFICATIONS_PATH = "/api/native/notifications"
     }
 
     override fun onCreate() {
@@ -174,7 +174,7 @@ class BqFirebaseMessagingService : FirebaseMessagingService() {
             runCatching {
                 val idToken = com.google.android.gms.tasks.Tasks.await(user.getIdToken(false)).token
                     ?: return@runCatching
-                val url = URL("${ApiConfig.baseUrl}$BASE_PATH")
+                val url = URL("${ApiConfig.websiteBaseUrl}$NOTIFICATIONS_PATH")
                 val c = url.openConnection() as HttpURLConnection
                 c.requestMethod = "POST"
                 c.connectTimeout = 15000
@@ -183,7 +183,7 @@ class BqFirebaseMessagingService : FirebaseMessagingService() {
                 c.setRequestProperty("Authorization", "Bearer $idToken")
                 c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use {
-                    it.write(JSONObject().put("token", token).put("platform", "android").toString().toByteArray())
+                    it.write(JSONObject().put("action", "registerDevice").put("token", token).put("platform", "android").put("appVersion", com.bqsqwad.ai.BuildConfig.VERSION_NAME).toString().toByteArray())
                 }
                 c.inputStream.close()
                 c.disconnect()

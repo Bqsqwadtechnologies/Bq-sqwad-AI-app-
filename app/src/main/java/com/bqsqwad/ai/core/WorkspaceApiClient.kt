@@ -259,20 +259,38 @@ class WorkspaceApiClient {
     suspend fun updateFeatureSettings(workspaceId:String, settings:JSONObject):JSONObject =
         request("/feature-settings", payload=JSONObject().put("workspaceId", workspaceId).put("settings", settings))
 
-    suspend fun memory():JSONObject = request("/memory","GET")
+    /** Shared Assistant Memory, same store as the website (bqsqwadai.com). */
+    private val memoryUrl get() = ApiConfig.websiteBaseUrl + "/api/native/memory"
 
-    suspend fun remember(text:String, source:String="chat"):JSONObject =
-        request("/memory",payload=JSONObject().put("text",text.take(4000)).put("source",source.take(40)))
+    suspend fun memory():JSONObject {
+        val body = request(memoryUrl, "GET")
+        val entries = body.optJSONArray("entries") ?: JSONArray()
+        val items = JSONArray()
+        for (i in 0 until entries.length()) {
+            val entry = entries.optJSONObject(i) ?: continue
+            val text = entry.optString("value").ifBlank { entry.optString("key") }
+            if (text.isNotBlank()) items.put(JSONObject().put("id", entry.optString("id")).put("text", text))
+        }
+        return JSONObject().put("enabled", body.optBoolean("enabled", false)).put("items", items)
+    }
+
+    suspend fun remember(text:String, source:String="chat"):JSONObject {
+        val clean = text.trim()
+        return request(memoryUrl, payload=JSONObject()
+            .put("action","add")
+            .put("key", clean.take(80))
+            .put("value", clean.take(1000)))
+    }
 
     suspend fun setMemoryEnabled(enabled:Boolean):JSONObject =
-        request("/memory/settings",payload=JSONObject().put("enabled",enabled))
+        request(memoryUrl, payload=JSONObject().put("action","toggle").put("enabled",enabled))
 
     suspend fun companionMemory():JSONObject = request("/companion/memory","GET")
 
     suspend fun setCompanionMemoryEnabled(enabled:Boolean):JSONObject =
         request("/companion/memory",payload=JSONObject().put("enabled",enabled))
 
-    suspend fun clearMemory():JSONObject = request("/memory","DELETE")
+    suspend fun clearMemory():JSONObject = request(memoryUrl, payload=JSONObject().put("action","clear"))
 
     suspend fun realtimeSession(voice: String? = null, organization: Boolean = false, mode: String = "voice", modelRegistryId: String? = null):JSONObject = request("/realtime/session", payload=JSONObject().apply { voice?.trim()?.takeIf { it.isNotEmpty() }?.let { put("voice", it) }; put("mode", mode); modelRegistryId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("modelRegistryId", it) }; if (organization) put("organization", true) })
     suspend fun realtimeHeartbeat(mode: String = "voice", modelRegistryId: String? = null, smart: Boolean = false): JSONObject = request("/realtime/heartbeat", payload=JSONObject().apply { put("mode", mode); put("smart", smart); modelRegistryId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("modelRegistryId", it) } })
@@ -491,8 +509,12 @@ class WorkspaceApiClient {
 
     suspend fun nativeCatalog():JSONObject = publicRequest("/native/catalog","GET", connectTimeoutMs=10000, readTimeoutMs=20000)
     suspend fun adminAccess():JSONObject = request("/admin/access","GET")
-    suspend fun registerNotificationToken(token:String):JSONObject = request("/notifications/token", payload=JSONObject().put("token", token).put("platform", "android"))
-    suspend fun unregisterNotificationToken(token:String):JSONObject = request("/notifications/token", "DELETE", JSONObject().put("token", token))
+    private val notificationsUrl get() = ApiConfig.websiteBaseUrl + "/api/native/notifications"
+    suspend fun registerNotificationToken(token:String):JSONObject = request(notificationsUrl, payload=JSONObject()
+        .put("action", "registerDevice").put("token", token).put("platform", "android")
+        .put("appVersion", com.bqsqwad.ai.BuildConfig.VERSION_NAME))
+    suspend fun unregisterNotificationToken(token:String):JSONObject = request(notificationsUrl, payload=JSONObject()
+        .put("action", "unregisterDevice").put("token", token))
     suspend fun notificationPreferences():JSONObject = request("/notifications/preferences", "GET")
     suspend fun updateNotificationPreferences(
         inAppEnabled:Boolean,
