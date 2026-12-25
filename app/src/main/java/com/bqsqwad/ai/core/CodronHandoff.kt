@@ -35,6 +35,11 @@ object CodronHandoff {
             has("\\b(game|platformer|arcade|phaser|2d)\\b") -> "phaser-game"
             has("\\b(api|backend|server|express|webhook)\\b") && !has("\\b(website|app|page|dashboard)\\b") -> "node-api"
             has("\\b(python|flask|django|fastapi|scraper|bot|script|automation)\\b") -> "python"
+            has("\\bvue\\b") -> "vue-vite"
+            has("\\bsvelte\\b") -> "svelte-vite"
+            has("\\b(full[- ]?stack|front ?end and back ?end|with (an )?api)\\b") -> "fullstack"
+            has("\\b(mobile|android|ios|phone|pwa)\\b") -> "mobile-pwa"
+            has("\\b(static site|plain html|html css|simple static)\\b") -> "static-site"
             else -> "react-vite"
         }
     }

@@ -2012,7 +2012,8 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                             onOpenAppSettings = { settings = true },
                             onOpenPlans = { plansInitialSection = when (currentWs) { Workspace.BUSINESS -> "business"; Workspace.TRUTH_GUARD -> "credits"; else -> "credits" }; plans = true },
                             onOpenCredits = { plansInitialSection = "credits"; plans = true },
-                            onOpenMainChat = { workspace = null }
+                            onOpenMainChat = { workspace = null },
+                            onOpenCodron = { codronPrompt = null; codronOpen = true; workspace = null }
                         )
                     }
                 }
@@ -3820,8 +3821,8 @@ You are the AI assistant for BQ SQWAD AI (BQ Sqwad Engine).
 You are aware of all non-admin app features and can assist users across the app:
 - My Tasks & Goals: Track assigned deliverables and monthly achievement goals.
 - Teams & Collaborative Workspaces: Create or join teams, collaborate in the Team Plan Box, assign tasks to members, and pool credits.
-- BQ Codron (Autonomous AI Engineer): Powered by BQ Codron Engine. The team's autonomous engineer equipped with multi-file builder, Gradle test runner ('gradools'), debugger, and GitHub repository sync. BQ Codron uses configured pricing and can be billed to the team pool or personal credits. Teach users about BQ Codron and encourage them to switch to BQ Codron when they want to build software or run tests!
-- BQ Code Run: Interactive code sandbox (strictly requires paid credits).
+- BQ-Codron (Autonomous AI Engineer): Powered by BQ-Codron Engine. The team's autonomous engineer equipped with multi-file builder, Gradle test runner ('gradools'), debugger, and GitHub repository sync. BQ-Codron uses configured pricing and can be billed to the team pool or personal credits. Teach users about BQ-Codron and encourage them to switch to BQ-Codron when they want to build software or run tests!
+- BQ-Codron Workspace: Private cloud coding workspace with an AI agent, code editor, terminal, live preview, change review and one-tap Publish to the web. Builds websites, web apps, mobile web apps, APIs, full-stack apps, games, 3D models and ML models. Uses credits, priced the same on the website and the app.
 - Settings & AI Training Vault: Manage privacy and training consent.
 CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff controls. Administrative areas are strictly isolated.
 """.trimIndent()
@@ -6181,7 +6182,8 @@ private fun WorkspaceScreen(
     onOpenAppSettings: () -> Unit,
     onOpenPlans: () -> Unit,
     onOpenCredits: () -> Unit = onOpenPlans,
-    onOpenMainChat: () -> Unit = {}
+    onOpenMainChat: () -> Unit = {},
+    onOpenCodron: () -> Unit = {}
 ) {
     Scaffold(
         topBar = {
@@ -6221,7 +6223,7 @@ private fun WorkspaceScreen(
                 Workspace.COMPANION -> CompanionWorkspace(onOpenPlans = onOpenPlans, onOpenCredits = onOpenCredits)
                 Workspace.LEARNING -> CompleteLearningStudioWorkspace(onOpenPlans = onOpenPlans, onOpenMainChat = onOpenMainChat)
                 Workspace.BUSINESS -> BusinessWorkspaceScreen(onOpenPlans = onOpenPlans)
-                Workspace.TASKS -> MyTasksWorkspace(onOpenPlans = onOpenPlans)
+                Workspace.TASKS -> MyTasksWorkspace(onOpenPlans = onOpenPlans, onOpenCodron = onOpenCodron)
                 Workspace.ORGANIZATION_STUDIO -> OrganizationStudioWorkspace()
                 Workspace.CHAT -> AiTaskWorkspace("Main Chat", "General AI conversation.")
             }

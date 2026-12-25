@@ -210,7 +210,7 @@ fun TeamWorkspaceScreen(
             onPurchaseCompleted = { showTeamTopup = false; refreshCounter++ },
         )
     }
-    var selectedTab by remember { mutableStateOf(0) } // 0: Chat, 1: Plan Box, 2: Tasks, 3: BQ Codron
+    var selectedTab by remember { mutableStateOf(0) } // 0: Chat, 1: Plan Box, 2: Tasks, 3: BQ-Codron
     var plans by remember { mutableStateOf<List<TeamPlanItem>>(emptyList()) }
     var plansLoading by remember { mutableStateOf(false) }
     var showCreatePlanDialog by remember { mutableStateOf(false) }
@@ -229,10 +229,10 @@ fun TeamWorkspaceScreen(
     var codonPrompt by remember { mutableStateOf("") }
     var codonAction by remember { mutableStateOf("build") }
     var codonLogs by remember { mutableStateOf(listOf(
-        "[BQ Codron] Autonomous Software Engineering Engine Initialized.",
-        "[BQ Codron] Gradle & Build Runner ('gradools') ready.",
-        "[BQ Codron] GitHub / Repository connector status: Connected & verified.",
-        "[BQ Codron] Ready to generate full applications, execute test suites, and debug errors."
+        "[BQ-Codron] Autonomous Software Engineering Engine Initialized.",
+        "[BQ-Codron] Gradle & Build Runner ('gradools') ready.",
+        "[BQ-Codron] GitHub / Repository connector status: Connected & verified.",
+        "[BQ-Codron] Ready to generate full applications, execute test suites, and debug errors."
     )) }
     val listState = rememberLazyListState()
 
@@ -569,7 +569,7 @@ fun TeamWorkspaceScreen(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             if (memberStatus == "pending") "Waiting for approval."
-                            else "Join this team to message members, track tasks, and build with BQ Codron.",
+                            else "Join this team to message members, track tasks, and build with BQ-Codron.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -594,12 +594,12 @@ fun TeamWorkspaceScreen(
                         Tab(
                             selected = selectedTab == 3,
                             onClick = { selectedTab = 3 },
-                            text = { Text("⚡ BQ Codron", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+                            text = { Text("⚡ BQ-Codron", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
                         )
                     }
 
                     if (selectedTab == 0) {
-                        // Nudge Banner for BQ Codron
+                        // Nudge Banner for BQ-Codron
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -611,7 +611,7 @@ fun TeamWorkspaceScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "Plan with AI here. Ready to build apps or run Gradle test suites? Switch to BQ Codron!",
+                                    "Plan with AI here. Ready to build apps or run Gradle test suites? Switch to BQ-Codron!",
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -901,7 +901,7 @@ fun TeamWorkspaceScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
                                 Text("Team Plan Box", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("Draft and approve specifications. When ready, activate BQ Codron.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Draft and approve specifications. When ready, activate BQ-Codron.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Button(onClick = { showCreatePlanDialog = true }) {
                                 Text("+ Add Plan")
@@ -920,7 +920,7 @@ fun TeamWorkspaceScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        "Team pool empty (0.00 credits). Top up to activate BQ Codron.",
+                                        "Team pool empty (0.00 credits). Top up to activate BQ-Codron.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.weight(1f)
@@ -1029,16 +1029,16 @@ fun TeamWorkspaceScreen(
                                                     enabled = isApproved,
                                                     onClick = {
                                                         if (balance <= 0.0) {
-                                                            error = "Team pool balance is 0.00 credits. Please top up to activate BQ Codron."
+                                                            error = "Team pool balance is 0.00 credits. Please top up to activate BQ-Codron."
                                                             showTopupDialog = true
                                                             return@Button
                                                         }
                                                         selectedTab = 3
                                                         codonPrompt = "[EXECUTING APPROVED TEAM PLAN: ${p.title}]\nSpecifications:\n${p.details}\n\nTask: Generate production code and run Gradle test suites."
-                                                        codonLogs = codonLogs + listOf(">>> [Plan Box Activation] Team plan '${p.title}' dispatched to BQ Codron (BQ Codron Engine).")
+                                                        codonLogs = codonLogs + listOf(">>> [Plan Box Activation] Team plan '${p.title}' dispatched to BQ-Codron (BQ-Codron Engine).")
                                                     }
                                                 ) {
-                                                    Text("Activate BQ Codron", fontWeight = FontWeight.Bold)
+                                                    Text("Activate BQ-Codron", fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                         }
@@ -1115,7 +1115,7 @@ fun TeamWorkspaceScreen(
                                                         selectedTab = 3
                                                         codonPrompt = "Task: ${t.title}\nDetails: ${t.description}\nImplement code and verify test suite."
                                                     }) {
-                                                        Text("Send to BQ Codron", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                                        Text("Send to BQ-Codron", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                                     }
                                                 }
                                             }
@@ -1136,8 +1136,8 @@ fun TeamWorkspaceScreen(
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column {
-                                        Text("⚡ BQ Codron — Autonomous Engineer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("⚡ BQ-Codron — Autonomous Engineer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+Text("BQ-Codron engineering engine", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("Full-stack builder, Gradle & test runner ('gradools'), and repository sync.", style = MaterialTheme.typography.bodySmall)
                                     }
                                     TextButton(onClick = { showTopupDialog = true }) {
@@ -1188,7 +1188,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                                     item {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                            Text("Executing BQ Codron diagnostic runner...", style = MaterialTheme.typography.labelSmall)
+                                            Text("Executing BQ-Codron diagnostic runner...", style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                 }
@@ -1200,7 +1200,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                             OutlinedTextField(
                                 value = codonPrompt,
                                 onValueChange = { codonPrompt = it },
-                                placeholder = { Text("Instruct BQ Codron ($codonAction)...") },
+                                placeholder = { Text("Instruct BQ-Codron ($codonAction)...") },
                                 modifier = Modifier.weight(1f),
                                 singleLine = false,
                                 maxLines = 3
@@ -1214,8 +1214,8 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                                     codonPrompt = ""
                                     codonLogs = codonLogs + listOf(
                                         ">>> [Action: ${codonAction.uppercase()}] $prompt",
-                                        "[BQ Codron] Allocating sandbox environment & analyzing codebase...",
-                                        if (codonAction == "test") "[BQ Codron] Executing Gradle test runner ('gradools')..." else "[BQ Codron] Generating multi-file patch with zero placeholders..."
+                                        "[BQ-Codron] Allocating sandbox environment & analyzing codebase...",
+                                        if (codonAction == "test") "[BQ-Codron] Executing Gradle test runner ('gradools')..." else "[BQ-Codron] Generating multi-file patch with zero placeholders..."
                                     )
                                     scope.launch {
                                         aiBusy = true
@@ -1231,12 +1231,12 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
                                                     .put("billingSource", aiBillingSource)
                                             )
                                             codonLogs = codonLogs + listOf(
-                                                "[BQ Codron] Operation successfully completed.",
-                                                "[BQ Codron] Build verification passed: 100%."
+                                                "[BQ-Codron] Operation successfully completed.",
+                                                "[BQ-Codron] Build verification passed: 100%."
                                             )
                                             refreshMessages(tid, pid)
                                         } catch (e: Exception) {
-                                            codonLogs = codonLogs + listOf("[BQ Codron Error] ${e.userMessage()}")
+                                            codonLogs = codonLogs + listOf("[BQ-Codron Error] ${e.userMessage()}")
                                         } finally {
                                             aiBusy = false
                                         }
@@ -1433,7 +1433,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Add credits to the shared team credit pool. All active members and BQ Codron tools build from this balance.", style = MaterialTheme.typography.bodySmall)
+                    Text("Add credits to the shared team credit pool. All active members and BQ-Codron tools build from this balance.", style = MaterialTheme.typography.bodySmall)
                     listOf(
                         Triple(100, "$15", "Starter Pack"),
                         Triple(200, "$29", "Most Popular"),
@@ -1566,7 +1566,7 @@ Text("BQ Codron engineering engine", style = MaterialTheme.typography.bodySmall,
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Submit a feature blueprint for team review. When ready, activate in BQ Codron.", style = MaterialTheme.typography.bodySmall)
+                    Text("Submit a feature blueprint for team review. When ready, activate in BQ-Codron.", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = newPlanTitle,
                         onValueChange = { newPlanTitle = it },

@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,6 +68,8 @@ fun CodronWorkspaceScreen(
     var showCreate by remember { mutableStateOf(false) }
     var accountsOpen by remember { mutableStateOf(false) }
     var topup by remember { mutableStateOf(false) }
+    var pricingOpen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
     // Request handed over from Main Chat after the user tapped "Open workspace".
     var handoff by remember { mutableStateOf(initialPrompt) }
     var startPrompt by remember { mutableStateOf<String?>(null) }
@@ -117,14 +120,25 @@ fun CodronWorkspaceScreen(
             title = { Text("BQ-Codron Workspace") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
+                IconButton(onClick = { pricingOpen = true }) { Icon(Icons.Default.Payments, "Pricing") }
                 IconButton(onClick = { accountsOpen = true }) { Icon(Icons.Default.Key, "Connected accounts") }
                 IconButton(onClick = { load() }) { Icon(Icons.Default.Refresh, "Refresh") }
             },
         )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().padding(16.dp)) {
-            Text("Private cloud workspaces with an AI coding agent: build apps, games, 3D models and ML models.",
+            Text("Your AI software engineer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Private cloud workspaces where BQ-Codron plans, codes, tests, previews and publishes websites, apps, APIs, games, 3D models and ML models. Same workspaces, features and prices as the website.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("AI agent", "Code editor", "Terminal", "Live preview", "Change review", "Publish to web", "GitHub").forEach { f ->
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Text(f, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             val available = pricing?.optBoolean("available", false) ?: true
             when {
@@ -157,11 +171,26 @@ fun CodronWorkspaceScreen(
                     if (workspaces.isEmpty()) Text("No workspaces yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(workspaces, key = { it.optString("id") }) { ws ->
-                            Card(Modifier.fillMaxWidth().clickable { openWorkspace(ws) }) {
-                                Column(Modifier.padding(14.dp)) {
-                                    Text(ws.optString("name"), fontWeight = FontWeight.SemiBold)
-                                    Text("${templateLabel(pricing, ws.optString("template"))} · ${ws.optString("status")} · ${fmtCredits(ws.optDouble("creditsSpent", 0.0))} credits used",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            ElevatedCard(Modifier.fillMaxWidth().clickable { openWorkspace(ws) }, shape = RoundedCornerShape(16.dp)) {
+                                Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(40.dp)) {
+                                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Code, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(ws.optString("name"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${templateLabel(pricing, ws.optString("template"))} · ${fmtCredits(ws.optDouble("creditsSpent", 0.0))} credits used",
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Spacer(Modifier.height(4.dp))
+                                        val st = ws.optString("status")
+                                        val (stLabel, stColor) = when (st) {
+                                            "ready" -> "Running" to MaterialTheme.colorScheme.primary
+                                            "error" -> "Needs attention" to MaterialTheme.colorScheme.error
+                                            else -> "Stopped" to MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Text("● $stLabel", style = MaterialTheme.typography.labelSmall, color = stColor)
+                                    }
+                                    IconButton(onClick = { confirmDelete = ws }) { Icon(Icons.Default.DeleteOutline, "Delete workspace") }
                                 }
                             }
                         }
@@ -169,6 +198,26 @@ fun CodronWorkspaceScreen(
                 }
             }
         }
+    }
+
+    if (pricingOpen) CodronPricingDialog(pricing) { pricingOpen = false }
+    confirmDelete?.let { ws ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete “${ws.optString("name")}”?") },
+            text = { Text("The workspace, its files and its agent history are removed permanently. Download a ZIP first if you want to keep the code. A published site stays online until you unpublish it.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = null
+                    scope.launch {
+                        runCatching { client.action(ws.optString("id"), "delete") }
+                            .onSuccess { load() }
+                            .onFailure { error = it.message ?: "Could not delete the workspace." }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+        )
     }
 
     if (showCreate) CodronCreateDialog(
@@ -256,8 +305,24 @@ private val STATUS_LABEL = mapOf(
     "budget_reached" to "Paused — credit limit reached", "time_up" to "Paused — time limit reached", "error" to "Paused — error",
 )
 
+private val CODRON_TABS = listOf(
+    "Agent" to Icons.Default.SmartToy,
+    "Code" to Icons.Default.Code,
+    "Terminal" to Icons.Default.Terminal,
+    "Preview" to Icons.Default.Visibility,
+    "Changes" to Icons.Default.Difference,
+    "Publish" to Icons.Default.Public,
+)
+
+private fun priceOf(pricing: JSONObject?, key: String): Double? {
+    val arr = pricing?.optJSONArray("items") ?: return null
+    for (i in 0 until arr.length()) { val it = arr.optJSONObject(i); if (it?.optString("key") == key) return it.optDouble("credits") }
+    return null
+}
+
 private val QUICK_ACTIONS = listOf(
-    "Deploy" to "Build this project for production and deploy it to a public URL. Use my connected hosting account if I have one; otherwise ask me to connect one and offer the free options (preview link or ZIP).",
+    "Publish to web" to "Get this project ready for production (fix any build errors, use relative asset paths), run the production build, then publish it to the web with publish_site and give me the live link.",
+    "Deploy to my host" to "Build this project for production and deploy it to a public URL. Use my connected hosting account if I have one; otherwise ask me to connect one and offer the free options (preview link or ZIP).",
     "Push to GitHub" to "Commit the current work and push it to my GitHub repository (ask me which repository and branch if it isn't set up yet), then open a pull request if it's not the default branch.",
     "Export game" to "Export this game as a playable web build (and a desktop build if the engine supports it), check that it runs, and give me a preview link and a downloadable build.",
 )
@@ -311,9 +376,13 @@ private fun CodronWorkspaceView(
         )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            TabRow(selectedTabIndex = tab) {
-                listOf("Agent", "Files", "Terminal", "Preview").forEachIndexed { i, t ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
+            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+                CODRON_TABS.forEachIndexed { i, (label, icon) ->
+                    Tab(
+                        selected = tab == i, onClick = { tab = i },
+                        text = { Text(label) },
+                        icon = { Icon(icon, null, Modifier.size(18.dp)) },
+                    )
                 }
             }
             notice?.let {
@@ -324,7 +393,18 @@ private fun CodronWorkspaceView(
                     0 -> CodronAgentPane(client, wsId, pricing, onTopUp, initialPrompt, onInitialPromptSent)
                     1 -> CodronFilesPane(client, wsId)
                     2 -> CodronTerminalPane(client, wsId)
-                    else -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+                    3 -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+                    4 -> CodronChangesPane(client, wsId)
+                    else -> CodronPublishPane(
+                        client, wsId,
+                        price = priceOf(pricing, "publish_site"),
+                        openUrl = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                        shareUrl = { url ->
+                            runCatching {
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), "Share link"))
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -867,4 +947,189 @@ private fun CodronPreviewPane(client: CodronClient, wsId: String, openUrl: (Stri
         Text("Preview links last one hour and are billed per link.", style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+
+@Composable
+private fun CodronPricingDialog(pricing: JSONObject?, onDismiss: () -> Unit) {
+    val items = remember(pricing) {
+        val arr = pricing?.optJSONArray("items") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optBoolean("enabled", true) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("BQ-Codron pricing") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Exact prices in BQ credits — the same on the website and the app.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (items.isEmpty()) Text("Prices are loading. Please try again in a moment.")
+                items.forEach { it ->
+                    val perToken = it.optString("unit").contains("token")
+                    val credits = it.optDouble("credits")
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(it.optString("label"), Modifier.weight(1f), fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                            Text(if (perToken) "${fmtCredits(credits * 1_000_000)} / 1M tokens" else "${fmtCredits(credits)} ${it.optString("unit")}",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text(it.optString("note"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}
+
+@Composable
+private fun CodronChangesPane(client: CodronClient, wsId: String) {
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf("") }
+    var lines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    fun load() = scope.launch {
+        busy = true; err = null
+        runCatching { client.action(wsId, "changes") }
+            .onSuccess { r ->
+                status = r.optString("status")
+                lines = r.optString("diff").lines().take(4000)
+            }.onFailure { err = it.message ?: "Could not load changes." }
+        busy = false
+    }
+    LaunchedEffect(wsId) { load() }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Changes", fontWeight = FontWeight.SemiBold)
+                Text("Every file BQ-Codron or you changed since the last commit.", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            IconButton(onClick = { load() }, enabled = !busy) { Icon(Icons.Default.Refresh, "Refresh") }
+        }
+        err?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (!busy && err == null && status.isBlank()) {
+            Text("No changes yet.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Column
+        }
+        if (status.isNotBlank()) {
+            Text(status.lines().take(12).joinToString("\n") + if (status.lines().size > 12) "\n…" else "",
+                Modifier.padding(horizontal = 12.dp).fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(8.dp),
+                fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+        }
+        val added = MaterialTheme.colorScheme.primary
+        val removed = MaterialTheme.colorScheme.error
+        val meta = MaterialTheme.colorScheme.tertiary
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp).horizontalScroll(rememberScrollState())) {
+            items(lines.size) { i ->
+                val l = lines[i]
+                val color = when {
+                    l.startsWith("+++") || l.startsWith("---") || l.startsWith("diff ") -> meta
+                    l.startsWith("@@") -> meta
+                    l.startsWith("+") -> added
+                    l.startsWith("-") -> removed
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                Text(l.ifEmpty { " " }, color = color, fontFamily = FontFamily.Monospace, fontSize = 11.sp, softWrap = false,
+                    fontWeight = if (l.startsWith("diff ")) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodronPublishPane(
+    client: CodronClient, wsId: String, price: Double?,
+    openUrl: (String) -> Unit, shareUrl: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var site by remember { mutableStateOf<JSONObject?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var slug by remember { mutableStateOf("") }
+    var folder by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    var confirmUnpublish by remember { mutableStateOf(false) }
+    LaunchedEffect(wsId) {
+        loading = true
+        runCatching { client.site(wsId) }.onSuccess { s -> site = s; s?.optString("slug")?.let { slug = it } }
+        loading = false
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ElevatedCard(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.RocketLaunch, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Publish to the web", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text("BQ-Codron builds your project for production and puts it live at a public web address. Works for websites, web apps, mobile web apps and browser games.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val s = site
+                when {
+                    loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp))
+                        Text("Checking publish status…", style = MaterialTheme.typography.bodySmall)
+                    }
+                    s != null -> {
+                        Text("● Live · version ${s.optInt("version")} · ${s.optInt("files")} files", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary)
+                        Text(s.optString("url"), fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                            textDecoration = TextDecoration.Underline, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { openUrl(s.optString("url")) })
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { openUrl(s.optString("url")) }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Open") }
+                            OutlinedButton(onClick = { shareUrl(s.optString("url")) }) { Icon(Icons.Default.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Share") }
+                        }
+                    }
+                    else -> Text("Not published yet.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        OutlinedTextField(slug, { slug = it.lowercase().filter { c -> c.isLetterOrDigit() && c.code < 128 || c == '-' }.take(40) },
+            label = { Text("Web address") }, prefix = { Text("…/sites/") }, singleLine = true,
+            supportingText = { Text("Leave empty and BQ-Codron picks one for you.") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(folder, { folder = it.take(200) }, label = { Text("Project folder (optional)") }, singleLine = true,
+            supportingText = { Text("Found automatically, e.g. app or site.") }, modifier = Modifier.fillMaxWidth())
+        err?.let {
+            Text(it, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(10.dp),
+                color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 12.sp, fontFamily = if (it.startsWith("The production build failed")) FontFamily.Monospace else FontFamily.Default)
+        }
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+            scope.launch {
+                busy = true; err = null
+                runCatching { client.publish(wsId, slug, folder) }
+                    .onSuccess { s -> site = s; slug = s.optString("slug", slug) }
+                    .onFailure { err = it.message ?: "Could not publish. Please try again." }
+                busy = false
+            }
+        }) {
+            if (busy) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(8.dp)); Text("Building and publishing…") }
+            else Text(if (site != null) "Publish update" else "Publish")
+        }
+        if (site != null) TextButton(enabled = !busy, onClick = { confirmUnpublish = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Unpublish", color = MaterialTheme.colorScheme.error)
+        }
+        Text((price?.let { "${fmtCredits(it)} credits per published version. " } ?: "") + "Up to 15 MB. Published pages run in a secure sandbox, separate from your BQ Sqwad AI account.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (confirmUnpublish) AlertDialog(
+        onDismissRequest = { confirmUnpublish = false },
+        title = { Text("Take this site offline?") },
+        text = { Text("You can publish it again at any time.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmUnpublish = false
+                scope.launch {
+                    busy = true
+                    runCatching { client.unpublish(wsId) }.onSuccess { site = null }.onFailure { err = it.message ?: "Could not take the site offline." }
+                    busy = false
+                }
+            }) { Text("Unpublish", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = { confirmUnpublish = false }) { Text("Cancel") } },
+    )
 }

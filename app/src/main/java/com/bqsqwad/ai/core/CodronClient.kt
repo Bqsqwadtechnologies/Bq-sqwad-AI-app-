@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -30,11 +31,23 @@ class CodronClient {
 
     suspend fun call(op: String, body: JSONObject = JSONObject(), readTimeoutMs: Int = 150_000): JSONObject =
         try {
-            callOnce(op, body, readTimeoutMs, refreshToken = false)
+            try {
+                callOnce(op, body, readTimeoutMs, refreshToken = false)
+            } catch (e: CodronException) {
+                // Expired sign-in: refresh the Firebase token once and retry.
+                if (e.status == 401 && FirebaseAuth.getInstance().currentUser != null) callOnce(op, body, readTimeoutMs, refreshToken = true)
+                else throw e
+            }
         } catch (e: CodronException) {
-            // Expired sign-in: refresh the Firebase token once and retry.
-            if (e.status == 401 && FirebaseAuth.getInstance().currentUser != null) callOnce(op, body, readTimeoutMs, refreshToken = true)
-            else throw e
+            throw e
+        } catch (e: java.net.SocketTimeoutException) {
+            throw CodronException("That took too long to finish. Please try again.", 408, "timeout")
+        } catch (e: IOException) {
+            throw CodronException("Can't reach BQ-Codron. Check your internet connection and try again.", 0, "network")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw CodronException(GENERIC_ERROR, 0, "client")
         }
 
     private suspend fun callOnce(op: String, body: JSONObject, readTimeoutMs: Int, refreshToken: Boolean): JSONObject =
@@ -56,7 +69,7 @@ class CodronClient {
                 if (status !in 200..299) {
                     val j = runCatching { JSONObject(raw) }.getOrNull()
                     val err = j?.optString("message").orEmpty().ifBlank { j?.optString("error").orEmpty() }
-                    throw CodronException(err.ifBlank { "BQ-Codron request failed." }, status, j?.optString("error").orEmpty())
+                    throw CodronException(friendlyMessage(err, status), status, j?.optString("error").orEmpty())
                 }
                 JSONObject(raw.ifBlank { "{}" })
             } finally {
@@ -78,6 +91,17 @@ class CodronClient {
 
     suspend fun session(workspaceId: String, action: String = "get", includeMessages: Boolean = false): JSONObject =
         call("session", JSONObject().put("workspaceId", workspaceId).put("action", action).put("includeMessages", includeMessages))
+
+    /** Publish to the web (same feature and price as the website). Returns the published site. */
+    suspend fun publish(workspaceId: String, slug: String?, folder: String?): JSONObject {
+        val extra = JSONObject()
+        if (!slug.isNullOrBlank()) extra.put("slug", slug.trim().lowercase())
+        if (!folder.isNullOrBlank()) extra.put("folder", folder.trim())
+        return call("action", extra.put("workspaceId", workspaceId).put("action", "publish"), readTimeoutMs = 660_000)
+            .optJSONObject("site") ?: JSONObject()
+    }
+    suspend fun site(workspaceId: String): JSONObject? = action(workspaceId, "site").optJSONObject("site")
+    suspend fun unpublish(workspaceId: String) { action(workspaceId, "unpublish") }
 
     suspend fun accountCatalog(): JSONArray = call("account_catalog").optJSONArray("services") ?: JSONArray()
     suspend fun accounts(action: String, service: String? = null, values: Map<String, String>? = null): JSONArray {
@@ -147,7 +171,7 @@ class CodronClient {
                 val j = runCatching { JSONObject(raw) }.getOrNull()
                 val code = j?.optString("error").orEmpty()
                 val msg = j?.optString("message").orEmpty()
-                throw CodronException(msg.ifBlank { code.ifBlank { "BQ-Codron could not respond." } }, status, code)
+                throw CodronException(friendlyMessage(msg.ifBlank { code }, status), status, code)
             }
             val toolNames = HashMap<String, String>()
             val toolDetail = HashMap<String, String>()
@@ -178,7 +202,7 @@ class CodronClient {
                             val id = ev.optString("toolCallId")
                             onEvent(AgentEvent.Tool(id, toolNames[id].orEmpty(), toolDetail[id].orEmpty().take(120), done = true, failed = true))
                         }
-                        "error" -> onEvent(AgentEvent.Error(ev.optString("errorText", "BQ-Codron hit an error.")))
+                        "error" -> onEvent(AgentEvent.Error(friendlyMessage(ev.optString("errorText"), 500)))
                     }
                 }
             }
@@ -188,6 +212,26 @@ class CodronClient {
     }
 
     companion object {
+        const val GENERIC_ERROR = "Something went wrong. Please try again."
+        private val TECHNICAL = Regex(
+            "(\\bat\\s+\\S+\\(|Exception|TypeError|ReferenceError|SyntaxError|ECONN|ETIMEDOUT|ENOTFOUND|fetch failed|Firestore|googleapis|daytona|supabase|undefined|unexpected token|JSON|\\{\"|<html|<!doctype|status code|HTTP \\d{3}|Bearer\\s)",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /** Plain-language message for people; never shows stack traces, JSON or server internals. */
+        fun friendlyMessage(raw: String?, status: Int): String {
+            val t = raw.orEmpty().trim()
+            return when {
+                status == 401 -> "Your session has ended. Please sign in again."
+                status == 429 -> "BQ-Codron is busy right now. Please wait a moment and try again."
+                status == 408 || status == 504 -> "That took too long to finish. Please try again."
+                t.startsWith("The production build failed") -> t.take(900)
+                t.isBlank() -> if (status >= 500) "BQ-Codron is having trouble right now. Please try again shortly." else GENERIC_ERROR
+                TECHNICAL.containsMatchIn(t) || t.length > 280 -> GENERIC_ERROR
+                else -> t
+            }
+        }
+
         const val AUTOPILOT_CONTINUE =
             "[autopilot] Continue the task. Re-read .codron/TASK.md for the plan and progress, then carry out the next steps. Call finish_task when everything is done and verified."
     }

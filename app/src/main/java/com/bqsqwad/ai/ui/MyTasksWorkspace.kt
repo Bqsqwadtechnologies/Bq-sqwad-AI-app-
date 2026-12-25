@@ -68,7 +68,7 @@ private data class MyTaskRow(
 )
 
 @Composable
-fun MyTasksWorkspace(onOpenPlans: () -> Unit = {}) {
+fun MyTasksWorkspace(onOpenPlans: () -> Unit = {}, onOpenCodron: () -> Unit = {}) {
     val api = remember { WorkspaceApiClient() }
     val scope = rememberCoroutineScope()
     val tasks = remember { mutableStateListOf<MyTaskRow>() }
@@ -85,8 +85,6 @@ fun MyTasksWorkspace(onOpenPlans: () -> Unit = {}) {
     var newDueAt by remember { mutableStateOf("") }
     var isSavingTask by remember { mutableStateOf(false) }
 
-    // Dialog state for BQ Code Run gating
-    var showCodeRunGate by remember { mutableStateOf(false) }
 
     fun parse(body: JSONObject) {
         tasks.clear()
@@ -301,7 +299,7 @@ fun MyTasksWorkspace(onOpenPlans: () -> Unit = {}) {
             }
         }
 
-        // BQ Code Run Gating Card
+        // BQ-Codron Workspace card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -326,18 +324,17 @@ fun MyTasksWorkspace(onOpenPlans: () -> Unit = {}) {
                     }
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("BQ Code Run", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            Icon(Icons.Default.Lock, contentDescription = "Paid Feature", modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("BQ-Codron Workspace", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         }
-                        Text("Cloud execution sandbox", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Build, preview and publish apps, websites and games", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Button(
-                    onClick = { showCodeRunGate = true },
+                    onClick = onOpenCodron,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                 ) {
-                    Text("Launch", style = MaterialTheme.typography.labelSmall)
+                    Text("Open", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -607,39 +604,4 @@ fun MyTasksWorkspace(onOpenPlans: () -> Unit = {}) {
         )
     }
 
-    // BQ Code Run Gating Modal Dialog
-    if (showCodeRunGate) {
-        AlertDialog(
-            onDismissRequest = { showCodeRunGate = false },
-            icon = {
-                Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-            },
-            title = {
-                Text("Paid Credits Required", fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Text(
-                    "BQ Code Run is an advanced cloud sandbox execution tool reserved for active credit accounts. Free tier users cannot run code sandboxes. Please top up your BQ credits to unlock this feature.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showCodeRunGate = false
-                        onOpenPlans()
-                    },
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Top Up Credits")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCodeRunGate = false }) {
-                    Text("Close")
-                }
-            }
-        )
-    }
 }
