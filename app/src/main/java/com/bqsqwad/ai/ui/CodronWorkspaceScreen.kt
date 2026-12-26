@@ -25,6 +25,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,8 +57,11 @@ fun CodronWorkspaceScreen(
     onOpenCredits: () -> Unit,
     initialPrompt: String? = null,
     onInitialPromptConsumed: () -> Unit = {},
+    /** Main Chat conversation the prompt came from: start working right away (in its workspace or a new one). */
+    chatKey: String? = null,
 ) {
     val client = remember { CodronClient() }
+    val appContext = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var workspaces by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var pricing by remember { mutableStateOf<JSONObject?>(null) }
@@ -73,6 +77,7 @@ fun CodronWorkspaceScreen(
     var handoff by remember { mutableStateOf(initialPrompt) }
     var startPrompt by remember { mutableStateOf<String?>(null) }
     var autoAskedCreate by remember { mutableStateOf(false) }
+    var autoStarting by remember { mutableStateOf(false) }
     fun openWorkspace(ws: JSONObject) {
         handoff?.let { startPrompt = it; handoff = null; onInitialPromptConsumed() }
         open = ws
@@ -91,9 +96,22 @@ fun CodronWorkspaceScreen(
     }
     LaunchedEffect(Unit) { load() }
     LaunchedEffect(loading, pricing, handoff) {
-        if (handoff != null && !autoAskedCreate && !loading && pricing?.optBoolean("available", false) == true) {
+        val req = handoff
+        if (req != null && !autoAskedCreate && !loading && pricing?.optBoolean("available", false) == true) {
             autoAskedCreate = true
-            showCreate = true
+            if (chatKey == null) { showCreate = true; return@LaunchedEffect }
+            // Sent with the BQ-Codron model in Main Chat: continue in this chat's workspace, or start one.
+            val linked = CodronHandoff.chatWorkspace(appContext, chatKey)?.let { id -> workspaces.firstOrNull { it.optString("id") == id } }
+            if (linked != null) { openWorkspace(linked); return@LaunchedEffect }
+            autoStarting = true
+            runCatching { client.create(CodronHandoff.suggestName(req), CodronHandoff.guessTemplate(req)) }
+                .onSuccess { ws -> CodronHandoff.rememberChatWorkspace(appContext, chatKey, ws.optString("id")); openWorkspace(ws); load() }
+                .onFailure { e ->
+                    if ((e as? CodronClient.CodronException)?.status == 402) topup = true
+                    error = null
+                    showCreate = true
+                }
+            autoStarting = false
         }
     }
     BackHandler { if (open != null) open = null else onBack() }
@@ -140,7 +158,14 @@ fun CodronWorkspaceScreen(
             Spacer(Modifier.height(12.dp))
             val available = pricing?.optBoolean("available", false) ?: true
             when {
-                loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                loading || autoStarting -> Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    if (autoStarting) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("Setting up your workspace — BQ-Codron starts on your request as soon as it's ready…",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 error != null -> {
                     Text(error!!, color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { load() }) { Text("Try again") }
@@ -297,7 +322,7 @@ private val STATUS_LABEL = mapOf(
 )
 
 private val CODRON_TABS = listOf(
-    "Agent" to Icons.Default.SmartToy,
+    "Chat" to Icons.Default.Forum,
     "Code" to Icons.Default.Code,
     "Terminal" to Icons.Default.Terminal,
     "Preview" to Icons.Default.Visibility,
@@ -305,13 +330,6 @@ private val CODRON_TABS = listOf(
     "Publish" to Icons.Default.Public,
     "Versions" to Icons.Default.History,
     "Tools" to Icons.Default.Build,
-)
-
-private val QUICK_ACTIONS = listOf(
-    "Publish to web" to "Get this project ready for production (fix any build errors, use relative asset paths), run the production build, then publish it to the web with publish_site and give me the live link.",
-    "Deploy to my host" to "Build this project for production and deploy it to a public URL. Use my connected hosting account if I have one; otherwise ask me to connect one and offer the free options (preview link or ZIP).",
-    "Push to GitHub" to "Commit the current work and push it to my GitHub repository (ask me which repository and branch if it isn't set up yet), then open a pull request if it's not the default branch.",
-    "Export game" to "Export this game as a playable web build (and a desktop build if the engine supports it), check that it runs, and give me a preview link and a downloadable build.",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -328,6 +346,8 @@ private fun CodronWorkspaceView(
     var zipBytes by remember { mutableStateOf<ByteArray?>(null) }
     var zipBusy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    if (settingsOpen) CodronSettingsDialog(client, wsId) { settingsOpen = false }
     val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         val bytes = zipBytes
         if (uri != null && bytes != null) {
@@ -355,10 +375,14 @@ private fun CodronWorkspaceView(
                         zipBusy = false
                     }
                 }) { if (zipBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Download, "Download ZIP") }
+                IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Default.Settings, "Project settings") }
                 IconButton(onClick = onAccounts) { Icon(Icons.Default.Key, "Connected accounts") }
                 IconButton(onClick = {
                     scope.launch { runCatching { client.action(wsId, "stop") }; onBack() }
-                }) { Icon(Icons.Default.PowerSettingsNew, "Stop workspace") }
+                }) { Icon(Icons.Default.PowerSettingsNew, "Pause workspace") }
+                Button(onClick = { tab = 5 }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.padding(end = 6.dp)) {
+                    Icon(Icons.Default.RocketLaunch, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Publish")
+                }
             },
         )
     }) { pad ->
@@ -377,7 +401,7 @@ private fun CodronWorkspaceView(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    0 -> CodronAgentPane(client, wsId, pricing, onTopUp, initialPrompt, onInitialPromptSent)
+                    0 -> CodronAgentPane(client, wsId, pricing, onTopUp, initialPrompt, onInitialPromptSent, ws.optString("template"))
                     1 -> CodronFilesPane(client, wsId)
                     2 -> CodronTerminalPane(client, wsId)
                     3 -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
@@ -404,8 +428,10 @@ private fun CodronWorkspaceView(
 private fun CodronAgentPane(
     client: CodronClient, wsId: String, pricing: JSONObject?, onTopUp: () -> Unit,
     initialPrompt: String? = null, onInitialPromptSent: () -> Unit = {},
+    template: String = "",
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var history by remember { mutableStateOf(JSONArray()) }
     var session by remember { mutableStateOf<JSONObject?>(null) }
     var input by remember { mutableStateOf("") }
@@ -414,10 +440,21 @@ private fun CodronAgentPane(
     var liveTools by remember { mutableStateOf<List<LiveTool>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var autopilot by remember { mutableStateOf(false) }
+    var autopilotSheet by remember { mutableStateOf(false) }
+    var planMode by rememberSaveable(wsId) { mutableStateOf(false) }
+    var images by remember { mutableStateOf<List<CodronImage>>(emptyList()) }
     var hours by remember { mutableIntStateOf(10) }
     var maxCredits by remember { mutableStateOf("") }
     var lastContinue by remember { mutableLongStateOf(0L) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val listState = rememberLazyListState()
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            val img = loadCodronImage(context, uri)
+            if (img == null) error = "That image couldn't be used. Try a smaller PNG or JPG."
+            else images = (images + img).take(3)
+        }
+    }
 
     suspend fun refresh(includeMessages: Boolean = true, action: String = "get"): JSONObject? = runCatching {
         val r = client.session(wsId, action, includeMessages)
@@ -427,13 +464,15 @@ private fun CodronAgentPane(
         r
     }.getOrNull()
 
-    fun send(text: String) {
-        val t = text.trim()
+    fun send(text: String, modeOverride: String? = null) {
+        val t = text.trim().ifEmpty { if (images.isNotEmpty()) "Use this image as a guide." else "" }
         if (t.isEmpty() || busy) return
-        input = ""; error = null; busy = true; liveText = ""; liveTools = emptyList()
-        scope.launch {
+        val sendImages = images.map { it.mime to it.base64 }
+        val mode = modeOverride ?: if (planMode) "plan" else "build"
+        input = ""; images = emptyList(); error = null; busy = true; liveText = ""; liveTools = emptyList()
+        job = scope.launch {
             try {
-                client.runAgent(wsId, history, t, autopilot, hours, maxCredits.toDoubleOrNull() ?: 0.0) { ev ->
+                client.runAgent(wsId, history, t, autopilot, hours, maxCredits.toDoubleOrNull() ?: 0.0, mode = mode, images = sendImages) { ev ->
                     scope.launch(Dispatchers.Main) {
                         when (ev) {
                             is AgentEvent.Text -> { liveText += ev.delta }
@@ -449,20 +488,19 @@ private fun CodronAgentPane(
                 when (e.status) {
                     401 -> { error = "Your sign-in expired. Please sign in again." }
                     402 -> { error = e.message ?: "You're out of credits."; onTopUp() }
-                    409 -> {
-                        // AGENT_BUSY: background or another device is driving; we follow along.
-                        error = if (e.code == "AUTOPILOT_STOPPED") e.message else null
-                    }
+                    409 -> { error = if (e.code == "AUTOPILOT_STOPPED") e.message else null }
                     else -> { error = e.message?.takeIf { it.isNotBlank() } ?: "BQ-Codron could not respond. Please try again." }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
+                error = "Stopped. Your progress is saved."
             } catch (e: Exception) {
                 error = "Connection lost. Your task state is saved — press Continue to resume."
             } finally {
-                delay(2500) // let the server save the segment
-                refresh()
-                busy = false; liveText = ""; liveTools = emptyList()
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    delay(2500) // let the server save the segment
+                    refresh()
+                }
+                busy = false; liveText = ""; liveTools = emptyList(); job = null
             }
         }
     }
@@ -490,10 +528,9 @@ private fun CodronAgentPane(
             if (s?.optBoolean("autopilot") == true && running && !working &&
                 System.currentTimeMillis() - lastContinue > 10_000) {
                 lastContinue = System.currentTimeMillis()
-                send(CodronClient.AUTOPILOT_CONTINUE)
+                send(CodronClient.AUTOPILOT_CONTINUE, "build")
                 break
             }
-            // Idle workspaces refresh rarely; nothing is fetched while the app is in the background.
             delay(if (working || running) 15_000 else 120_000)
             com.bqsqwad.ai.core.AppForeground.await()
             refresh(includeMessages = true)
@@ -510,72 +547,105 @@ private fun CodronAgentPane(
         val total = messages.size + 1
         if (total > 0) runCatching { listState.animateScrollToItem(total - 1) }
     }
+    val suggestions = remember(session) {
+        val arr = session?.optJSONArray("suggestions") ?: JSONArray()
+        (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.take(4)
+    }
+
+    if (autopilotSheet) AlertDialog(
+        onDismissRequest = { autopilotSheet = false },
+        title = { Text("Autopilot") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("BQ-Codron keeps working through the whole plan on its own, even when you close the app, until it's finished or a limit is reached.",
+                    style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = autopilot, onCheckedChange = { autopilot = it }); Spacer(Modifier.width(8.dp)); Text(if (autopilot) "On" else "Off")
+                }
+                if (autopilot) {
+                    Text("Work for up to", style = MaterialTheme.typography.labelMedium)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 2, 4, 6, 10, 16, 24).forEach { h -> FilterChip(selected = hours == h, onClick = { hours = h }, label = { Text("$h h") }) }
+                    }
+                    OutlinedTextField(maxCredits, { maxCredits = it.filter { c -> c.isDigit() || c == '.' } }, singleLine = true,
+                        label = { Text("Your spending limit (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { autopilotSheet = false }) { Text("Done") } },
+    )
 
     Column(Modifier.fillMaxSize()) {
         session?.let { s -> CodronTaskCard(s, busy,
             onStop = { scope.launch { refresh(false, "stop"); autopilot = false } },
-            onContinue = { scope.launch { refresh(false, "resume"); autopilot = true; send(CodronClient.AUTOPILOT_CONTINUE) } },
+            onContinue = { scope.launch { refresh(false, "resume"); autopilot = true; send(CodronClient.AUTOPILOT_CONTINUE, "build") } },
             onTopUp = onTopUp) }
 
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), state = listState,
+            verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             if (messages.isEmpty() && !busy) item {
-                Column(Modifier.padding(vertical = 24.dp)) {
-                    Text("What should BQ-Codron build?", style = MaterialTheme.typography.titleMedium)
-                    Text("It plans, writes code, runs commands, tests and previews inside this workspace. Turn on Autopilot for long tasks.",
+                Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(56.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary) }
+                    }
+                    Text("What would you like to build?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Describe it in your own words. BQ-Codron builds it, checks it works and shows you a live preview. Publishing only happens when you tap Publish.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    codronStarterSuggestions(template).forEach { s ->
+                        OutlinedCard(onClick = { send(s) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                            Text(s, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
             }
             items(messages, key = { it.optString("id") + it.hashCode() }) { m -> CodronMessage(m) }
             item {
-                if (busy) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        liveTools.forEach { ToolRow(it.name, it.detail, if (!it.done) null else !it.failed) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (busy) {
+                        CodronActivityGroup(liveTools.map { CodronStep(it.name, it.detail, if (!it.done) null else !it.failed) }, live = true)
                         if (liveText.isNotBlank()) MarkdownText(liveText)
                         if (liveTools.isEmpty() && liveText.isBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp); Spacer(Modifier.width(6.dp))
-                            Text("BQ-Codron is working…", style = MaterialTheme.typography.bodySmall)
+                            BqSqwadLoadingIndicator(Modifier.size(22.dp)); Spacer(Modifier.width(8.dp))
+                            Text("BQ-Codron is thinking…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else if (session?.optBoolean("working") == true) {
+                        Text("BQ-Codron is working in the background. Progress appears here.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val pending = session?.optJSONObject("pendingAccount")
+                    if (session?.optString("status") == "needs_account" && pending != null && !busy) {
+                        CodronAccountConnectCard(client, pending,
+                            onConnected = { name -> send("I connected my $name account. Continue with it.") },
+                            onAlternative = { alt -> send("Use the free alternative instead: $alt") })
+                    }
+                    val secret = session?.optJSONObject("pendingSecret")
+                    if (secret != null && !busy) {
+                        CodronSecretRequestCard(client, wsId, secret.optString("name"), secret.optString("reason")) { n ->
+                            send("I added $n. Continue.", "build")
                         }
                     }
-                } else if (session?.optBoolean("working") == true) {
-                    Text("BQ-Codron is working in the background. Progress appears here.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (session?.optBoolean("planPending") == true && !busy) {
+                        CodronPlanReadyCard(enabled = !busy) { planMode = false; send(CodronClient.BUILD_APPROVED, "build") }
+                    }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (!busy && messages.isNotEmpty() && session?.optBoolean("planPending") != true) {
+                        CodronSuggestionChips(suggestions.ifEmpty { CODRON_DEFAULT_FOLLOW_UPS }, enabled = !busy) { send(it) }
+                    }
                 }
-                val pending = session?.optJSONObject("pendingAccount")
-                if (session?.optString("status") == "needs_account" && pending != null && !busy) {
-                    CodronAccountConnectCard(client, pending,
-                        onConnected = { name -> send("I connected my $name account. Continue with it.") },
-                        onAlternative = { alt -> send("Use the free alternative instead: $alt") })
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         }
 
-        Column(Modifier.fillMaxWidth().padding(8.dp)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                QUICK_ACTIONS.forEach { (label, prompt) -> AssistChip(onClick = { send(prompt) }, enabled = !busy, label = { Text(label) }) }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Describe what to build, fix or test…") }, maxLines = 5)
-                Spacer(Modifier.width(6.dp))
-                FilledIconButton(onClick = { send(input) }, enabled = !busy && input.isNotBlank()) { Icon(Icons.Default.Send, "Send") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = autopilot, onCheckedChange = { autopilot = it })
-                Text("Autopilot", style = MaterialTheme.typography.bodySmall)
-                if (autopilot) {
-                    Spacer(Modifier.width(8.dp))
-                    var menu by remember { mutableStateOf(false) }
-                    Box {
-                        TextButton(onClick = { menu = true }) { Text("up to $hours h", fontSize = 12.sp) }
-                        DropdownMenu(menu, { menu = false }) {
-                            listOf(1, 2, 4, 6, 10, 16, 24).forEach { h -> DropdownMenuItem(text = { Text("$h hours") }, onClick = { hours = h; menu = false }) }
-                        }
-                    }
-                    OutlinedTextField(maxCredits, { maxCredits = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.width(120.dp),
-                        placeholder = { Text("credit limit", fontSize = 11.sp) }, singleLine = true, textStyle = MaterialTheme.typography.bodySmall,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                }
-            }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).imePadding()) {
+            CodronComposer(
+                value = input, onValueChange = { input = it }, busy = busy,
+                planMode = planMode, onPlanModeChange = { planMode = it },
+                autopilot = autopilot, onAutopilotClick = { autopilotSheet = true },
+                images = images, onAttach = { pickImage.launch("image/*") },
+                onRemoveImage = { i -> images = images.filterIndexed { idx, _ -> idx != i } },
+                onSend = { send(input) },
+                onStop = { job?.cancel(); scope.launch { refresh(false, "stop") } },
+            )
         }
     }
 }
@@ -617,58 +687,58 @@ private fun CodronTaskCard(s: JSONObject, busy: Boolean, onStop: () -> Unit, onC
     }
 }
 
-private val TOOL_LABEL = mapOf(
-    "list_files" to "list files", "read_file" to "read", "write_file" to "write", "edit_file" to "edit", "run_command" to "run",
-    "start_background" to "start", "read_log" to "log", "wait" to "wait", "search_code" to "search code", "search_web" to "web search",
-    "fetch_url" to "read page", "preview_url" to "preview", "search_knowledge" to "library", "update_plan" to "plan", "finish_task" to "finished",
-    "ask_user" to "question", "connected_accounts" to "accounts", "request_account" to "needs account", "use_account" to "run with your account",
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ToolRow(name: String, detail: String, ok: Boolean?) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        when (ok) {
-            null -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
-            true -> Text("✓", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
-            false -> Text("✕", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-        }
-        Spacer(Modifier.width(6.dp))
-        Text(TOOL_LABEL[name] ?: name.replace('_', ' '), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-        Spacer(Modifier.width(6.dp))
-        Text(detail, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CodronMessage(m: JSONObject) {
     val role = m.optString("role")
     val parts = m.optJSONArray("parts") ?: JSONArray()
-    val firstText = (0 until parts.length()).mapNotNull { parts.optJSONObject(it) }.firstOrNull { it.optString("type") == "text" }?.optString("text").orEmpty()
+    val list = (0 until parts.length()).mapNotNull { parts.optJSONObject(it) }
+    val firstText = list.firstOrNull { it.optString("type") == "text" }?.optString("text").orEmpty()
     if (role == "user" && firstText.startsWith("[autopilot]")) {
         Text("⚡ Autopilot continued", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    Column(
-        Modifier.fillMaxWidth().then(
-            if (role == "user") Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp) else Modifier
-        ),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (i in 0 until parts.length()) {
-            val p = parts.optJSONObject(i) ?: continue
+    if (role == "user") {
+        val imageCount = list.count { it.optString("type") == "file" } + list.count { it.optString("text") == "[An image was attached here]" }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp), color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.widthIn(max = 320.dp)) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    if (imageCount > 0) Text("🖼 " + if (imageCount == 1) "1 image" else "$imageCount images", style = MaterialTheme.typography.labelSmall)
+                    val text = when {
+                        firstText == CodronClient.BUILD_APPROVED -> "Build it"
+                        firstText == "[An image was attached here]" -> list.lastOrNull { it.optString("type") == "text" }?.optString("text").orEmpty()
+                        else -> firstText
+                    }
+                    if (text.isNotBlank()) Text(text, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+        }
+        return
+    }
+    // Assistant: text blocks with consecutive steps grouped into one plain-language activity card.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        var run = mutableListOf<CodronStep>()
+        val blocks = mutableListOf<Any>()
+        for (p in list) {
             val type = p.optString("type")
             when {
-                type == "text" -> if (role == "user") Text(p.optString("text")) else MarkdownText(p.optString("text"))
                 type.startsWith("tool-") -> {
-                    val input = p.optJSONObject("input") ?: JSONObject()
-                    val detail = listOf("path", "command", "query", "url", "port", "service", "question", "status_line")
-                        .firstNotNullOfOrNull { k -> input.opt(k)?.toString()?.takeIf { it.isNotBlank() } }.orEmpty()
-                    val state = p.optString("state")
-                    ToolRow(type.removePrefix("tool-"), detail.take(120), when (state) { "output-available" -> true; "output-error" -> false; else -> true })
+                    val name = type.removePrefix("tool-")
+                    run.add(CodronStep(name, codronStepDetail(name, p.optJSONObject("input") ?: JSONObject()), p.optString("state") != "output-error"))
                 }
+                type == "text" && p.optString("text").isNotBlank() -> {
+                    if (run.isNotEmpty()) { blocks.add(run.toList()); run = mutableListOf() }
+                    blocks.add(p.optString("text"))
+                }
+            }
+        }
+        if (run.isNotEmpty()) blocks.add(run.toList())
+        blocks.forEach { b ->
+            @Suppress("UNCHECKED_CAST")
+            when (b) {
+                is String -> MarkdownText(b)
+                is List<*> -> CodronActivityGroup(b as List<CodronStep>, live = false)
             }
         }
     }
@@ -913,22 +983,68 @@ private fun CodronPreviewPane(client: CodronClient, wsId: String, openUrl: (Stri
     var busy by remember { mutableStateOf(false) }
     var url by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Open a private preview link for an app or game running in this workspace.", style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-        Button(enabled = !busy, onClick = {
-            scope.launch {
-                busy = true; err = null
-                runCatching { client.action(wsId, "preview", JSONObject().put("port", port.toIntOrNull() ?: 5173)).optString("url") }
-                    .onSuccess { url = it; if (it.isNotBlank()) openUrl(it) }.onFailure { err = it.message }
-                busy = false
+    var device by remember { mutableStateOf("phone") }
+    var shot by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var shotBusy by remember { mutableStateOf(false) }
+    var shotNote by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("See your app", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Open a private live link, or take a quick look at how it appears on a phone, tablet or desktop.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, Modifier.width(110.dp), label = { Text("Port") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            Button(enabled = !busy, onClick = {
+                scope.launch {
+                    busy = true; err = null
+                    runCatching { client.action(wsId, "preview", JSONObject().put("port", port.toIntOrNull() ?: 5173)).optString("url") }
+                        .onSuccess { url = it; if (it.isNotBlank()) openUrl(it) }.onFailure { err = it.message }
+                    busy = false
+                }
+            }) {
+                if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp)); Text("Open live preview")
             }
-        }) { Text("Open preview") }
+        }
         url?.let { u -> TextButton(onClick = { openUrl(u) }) { Text("Open again", maxLines = 1) } }
         err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        Text("Preview links last one hour and are billed per link.", style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider()
+        Text("Quick look", style = MaterialTheme.typography.labelLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            val opts = listOf("phone" to "Phone", "tablet" to "Tablet", "desktop" to "Desktop")
+            opts.forEachIndexed { i, (id, label) ->
+                SegmentedButton(selected = device == id, onClick = { device = id }, shape = SegmentedButtonDefaults.itemShape(i, opts.size)) { Text(label) }
+            }
+        }
+        OutlinedButton(enabled = !shotBusy, onClick = {
+            scope.launch {
+                shotBusy = true; shotNote = null
+                runCatching { client.screenshot(wsId, device, port.toIntOrNull()) }
+                    .onSuccess { r ->
+                        val b64 = r.optString("image").substringAfter("base64,", "")
+                        shot = runCatching {
+                            val bytes = Base64.decode(b64, Base64.DEFAULT)
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                        val errs = r.optJSONArray("errors")
+                        shotNote = if (errs != null && errs.length() > 0) "The page reported ${errs.length()} problem(s). Ask BQ-Codron to “check everything works and fix any problems”." else null
+                        if (shot == null) shotNote = "Couldn't show the picture. Make sure the app is running, then try again."
+                    }
+                    .onFailure { shotNote = it.message ?: "Couldn't take a look right now. Make sure the app is running." }
+                shotBusy = false
+            }
+        }) {
+            if (shotBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Default.PhotoCamera, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp)); Text(if (shotBusy) "Taking a look…" else "Take a look")
+        }
+        shotNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        shot?.let { bmp ->
+            Surface(shape = RoundedCornerShape(if (device == "phone") 28.dp else 12.dp), tonalElevation = 2.dp, shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth(if (device == "phone") 0.7f else 1f).align(Alignment.CenterHorizontally)) {
+                androidx.compose.foundation.Image(bmp.asImageBitmap(), "How your app looks on $device", Modifier.fillMaxWidth(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillWidth)
+            }
+        }
     }
 }
 

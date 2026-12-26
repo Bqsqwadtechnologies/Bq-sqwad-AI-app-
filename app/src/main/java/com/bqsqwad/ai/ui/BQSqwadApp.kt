@@ -1297,6 +1297,7 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
     var fileBoxOpen by remember { mutableStateOf(false) }
     var codronOpen by remember { mutableStateOf(false) }
     var codronPrompt by remember { mutableStateOf<String?>(null) }
+    var codronChatLink by remember { mutableStateOf<String?>(null) }
     var pendingFileBoxAttachment by remember { mutableStateOf<PreparedChatAttachment?>(null) }
     var restoredChat by remember { mutableStateOf<Pair<String, List<HistoryMessage>>?>(null) }
     var drawerHistoryItems by remember(firebaseUser?.uid) { mutableStateOf<List<HistoryItem>>(emptyList()) }
@@ -1931,7 +1932,7 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                         notificationsEnabled = notificationsEnabled,
                          incomingFileBoxAttachment = pendingFileBoxAttachment,
                          onIncomingFileBoxAttachmentConsumed = { pendingFileBoxAttachment = null },
-                         openCodron = { request -> codronPrompt = request; codronOpen = true; fileBoxOpen = false; history = false; settings = false; connectorsOpen = false; helpOpen = false; plans = false; teamsOpen = false; workspace = null; featureHub = false }
+                         openCodron = { request, chatKey -> codronPrompt = request; codronChatLink = chatKey; codronOpen = true; fileBoxOpen = false; history = false; settings = false; connectorsOpen = false; helpOpen = false; plans = false; teamsOpen = false; workspace = null; featureHub = false }
                     )
                 }
                 if (!showMainChat) when {
@@ -2018,8 +2019,9 @@ private fun MainShell(modifier: Modifier, sharedText: String?, onSharedTextConsu
                     }
                 }
             codronOpen -> CodronWorkspaceScreen(
-                onBack = { codronOpen = false; codronPrompt = null },
+                onBack = { codronOpen = false; codronPrompt = null; codronChatLink = null },
                 initialPrompt = codronPrompt,
+                chatKey = codronChatLink,
                 onInitialPromptConsumed = { codronPrompt = null },
                 onOpenCredits = { plansInitialSection = "credits"; plans = true }
             )
@@ -2983,7 +2985,7 @@ private fun BqHeaderIconButton(
 }
 
 @Composable
-private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: () -> Unit, openFeatures: () -> Unit, openSettings: () -> Unit, openPlans: () -> Unit, openCredits: () -> Unit, openFileBox: () -> Unit, openHistory: () -> Unit, openPlugins: () -> Unit, onLearnMore: () -> Unit, onPrivacy: () -> Unit, restoredChat: Pair<String, List<HistoryMessage>>?, onRestoredChatConsumed: () -> Unit, sharedText: String?, onSharedTextConsumed: () -> Unit, onRegisterCancelActiveWork: ((() -> Unit)?) -> Unit, notificationsEnabled: Boolean, incomingFileBoxAttachment: PreparedChatAttachment?, onIncomingFileBoxAttachmentConsumed: () -> Unit, openCodron: (String) -> Unit = {}) {
+private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: () -> Unit, openFeatures: () -> Unit, openSettings: () -> Unit, openPlans: () -> Unit, openCredits: () -> Unit, openFileBox: () -> Unit, openHistory: () -> Unit, openPlugins: () -> Unit, onLearnMore: () -> Unit, onPrivacy: () -> Unit, restoredChat: Pair<String, List<HistoryMessage>>?, onRestoredChatConsumed: () -> Unit, sharedText: String?, onSharedTextConsumed: () -> Unit, onRegisterCancelActiveWork: ((() -> Unit)?) -> Unit, notificationsEnabled: Boolean, incomingFileBoxAttachment: PreparedChatAttachment?, onIncomingFileBoxAttachmentConsumed: () -> Unit, openCodron: (String, String?) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val clipboard = LocalClipboardManager.current
@@ -3141,7 +3143,8 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
     var speechBaseMessage by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf<List<PreparedChatAttachment>>(emptyList()) }
     var selectedModelKey by rememberSaveable { mutableStateOf("bq-7-star") }
-    var codronOffer by remember { mutableStateOf<String?>(null) }
+    // Device-local key for this conversation until it is saved (links it to its BQ-Codron workspace).
+    var codronChatKey by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var chatIncludedInPlan by remember { mutableStateOf(false) }
     var planRefreshNonce by remember { mutableIntStateOf(0) }
     val signedInUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
@@ -3416,6 +3419,7 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
             isListening = false
             privateMessageIds.clear()
             historyId = null
+            codronChatKey = java.util.UUID.randomUUID().toString()
         }
         onDispose { onRegisterCancelActiveWork(null) }
     }
@@ -3691,6 +3695,13 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
 
     fun sendAuthenticatedMessage(text: String) {
         if ((text.isBlank() && attachments.isEmpty()) || busy) return
+        // BQ-Codron: the message goes straight to the workspace, which starts working on it.
+        if (selectedModelKey == "bq-codron" && text.isNotBlank()) {
+            message = ""
+            attachments = emptyList()
+            openCodron(text, historyId ?: codronChatKey)
+            return
+        }
         // The server is authoritative for credit enforcement; never block the composer on a client-side balance check.
         val activeCapability = "chat"
         val conversationContext = messages
@@ -3710,8 +3721,6 @@ private fun MainChatScreen(modifier: Modifier, openHub: () -> Unit, onNewChat: (
         val selectedAttachments = attachments
         attachments = emptyList()
         message = ""
-        // BQ-Codron: offer (never force) a workspace when the message is a build request.
-        codronOffer = if (selectedModelKey == "bq-codron" && CodronHandoff.looksLikeProjectRequest(text)) text else null
         val attachmentNames = selectedAttachments.joinToString(", ") { it.name }
         val displayText = if (attachmentNames.isBlank()) text else (text.ifBlank { "Please analyze these attachments." } + "\n📎 " + attachmentNames)
         val textParts = selectedAttachments.mapNotNull { a -> a.text?.let { "Attachment: " + a.name + "\n" + it } }
@@ -4332,6 +4341,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                 onClose = { showSecretChats = false },
                 onMoved = {
                     historyId = null
+                    codronChatKey = java.util.UUID.randomUUID().toString()
                     messages.clear()
                     privateMessageIds.clear()
                     chatTitleOverride = null
@@ -4376,6 +4386,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                                 runCatching { historyId?.let { HistoryApiClient().delete(it) } }
                                     .onSuccess {
                                         historyId = null
+                                        codronChatKey = java.util.UUID.randomUUID().toString()
                                         messages.clear()
                                         privateMessageIds.clear()
                                         chatTitleOverride = null
@@ -4400,6 +4411,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                                 runCatching { historyId?.let { HistoryApiClient().delete(it) } }
                                     .onSuccess {
                                         historyId = null
+                                        codronChatKey = java.util.UUID.randomUUID().toString()
                                         messages.clear()
                                         privateMessageIds.clear()
                                         chatTitleOverride = null
@@ -4893,28 +4905,6 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                         Spacer(Modifier.width(8.dp))
                     }
                 }
-                codronOffer?.takeIf { selectedModelKey == "bq-codron" }?.let { request ->
-                    item(key = "codron-offer") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Build this in a BQ-Codron workspace?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Text(
-                                    "A private cloud workspace where BQ-Codron writes, runs and tests the code and gives you a live preview. You'll see the price before anything is created.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    TextButton(onClick = { codronOffer = null }) { Text("Not now") }
-                                    Button(onClick = { codronOffer = null; openCodron(request) }) { Text("Open workspace") }
-                                }
-                            }
-                        }
-                    }
-                }
                 error?.let { message ->
                     item {
                         Surface(
@@ -5018,6 +5008,25 @@ val composerShape = RoundedCornerShape(26.dp)
                 horizontalAlignment = if (dictationUiActive) Alignment.CenterHorizontally else Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                if (selectedModelKey == "bq-codron" && !dictationUiActive) {
+                    val linked = CodronHandoff.chatWorkspace(LocalContext.current, historyId ?: codronChatKey) != null
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                    ) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Code, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "BQ-Codron builds in your own workspace. Just describe what you want — your message goes straight there and work starts." +
+                                    if (linked) " This chat continues in its workspace." else " A new workspace is started for this chat.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
                 Surface(
                     modifier = Modifier.fillMaxWidth().border(2.dp, composerBlue, composerShape),
                     shape = composerShape,

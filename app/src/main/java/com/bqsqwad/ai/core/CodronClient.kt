@@ -152,6 +152,23 @@ class CodronClient {
             readTimeoutMs = 360_000,
         ).optString("url")
 
+    // --- Project secrets and settings (values are write-only; only names come back) ---
+    suspend fun secrets(workspaceId: String): JSONArray = action(workspaceId, "secrets").optJSONArray("secrets") ?: JSONArray()
+    suspend fun saveSecret(workspaceId: String, name: String, value: String): JSONArray =
+        action(workspaceId, "secret_set", JSONObject().put("name", name).put("value", value)).optJSONArray("secrets") ?: JSONArray()
+    suspend fun deleteSecret(workspaceId: String, name: String): JSONArray =
+        action(workspaceId, "secret_delete", JSONObject().put("name", name)).optJSONArray("secrets") ?: JSONArray()
+    suspend fun settings(workspaceId: String): JSONObject = action(workspaceId, "settings").optJSONObject("settings") ?: JSONObject()
+    suspend fun saveSettings(workspaceId: String, settings: JSONObject): JSONObject =
+        action(workspaceId, "settings_set", JSONObject().put("settings", settings)).optJSONObject("settings") ?: settings
+
+    /** Screenshot of the running preview at a device size; returns a data: URL image (or throws a friendly error). */
+    suspend fun screenshot(workspaceId: String, device: String, port: Int?): JSONObject {
+        val extra = JSONObject().put("device", device)
+        if (port != null) extra.put("port", port)
+        return call("action", extra.put("workspaceId", workspaceId).put("action", "screenshot"), readTimeoutMs = 200_000)
+    }
+
     suspend fun accountCatalog(): JSONArray = call("account_catalog").optJSONArray("services") ?: JSONArray()
     suspend fun accounts(action: String, service: String? = null, values: Map<String, String>? = null): JSONArray {
         val body = JSONObject().put("action", action)
@@ -178,6 +195,9 @@ class CodronClient {
         autopilot: Boolean,
         hours: Int,
         maxCredits: Double,
+        mode: String = "build",
+        publish: Boolean = false,
+        images: List<Pair<String, String>> = emptyList(),
         onEvent: (AgentEvent) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val messages = JSONArray()
@@ -185,7 +205,13 @@ class CodronClient {
         for (i in start until history.length()) messages.put(history.get(i))
         messages.put(
             JSONObject().put("id", UUID.randomUUID().toString()).put("role", "user")
-                .put("parts", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
+                .put("parts", JSONArray().apply {
+                    // Images first (mime type, base64), then the request text — same shape as the website.
+                    images.take(3).forEach { (mime, b64) ->
+                        put(JSONObject().put("type", "file").put("mediaType", mime).put("url", "data:$mime;base64,$b64"))
+                    }
+                    put(JSONObject().put("type", "text").put("text", text))
+                })
         )
         val body = JSONObject()
             .put("id", workspaceId)
@@ -193,6 +219,8 @@ class CodronClient {
             .put("messages", messages)
             .put("workspaceId", workspaceId)
             .put("requestId", UUID.randomUUID().toString())
+            .put("mode", if (mode == "plan") "plan" else "build")
+            .put("publish", publish)
             .put("autopilot", JSONObject().put("enabled", autopilot).put("hours", hours).put("maxCredits", maxCredits))
         fun open(refresh: Boolean): HttpURLConnection {
             val token = authToken(refresh)
@@ -280,6 +308,9 @@ class CodronClient {
                 else -> t
             }
         }
+
+        /** Same text as the website's CODRON_BUILD_APPROVED (sent when the user taps Build on a plan). */
+        const val BUILD_APPROVED = "The plan looks good. Build it now, step by step, and verify it works."
 
         const val AUTOPILOT_CONTINUE =
             "[autopilot] Continue the task. Re-read .codron/TASK.md for the plan and progress, then carry out the next steps. Call finish_task when everything is done and verified."
