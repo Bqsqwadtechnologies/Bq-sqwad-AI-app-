@@ -33,7 +33,7 @@ object CodronRoles {
 
     fun can(role: String?, permission: String): Boolean {
         val r = RANK[role?.lowercase()] ?: return false
-        val need = RANK[MIN_ROLE[permission] ?: OWNER] ?: return false
+        val need = RANK[MIN_ROLE[permission] ?: return false] ?: return false
         return r >= need
     }
 
