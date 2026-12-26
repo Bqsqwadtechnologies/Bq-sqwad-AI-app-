@@ -2,10 +2,28 @@ package com.bqsqwad.ai.core
 
 /**
  * Main Chat (BQ-Codron model) → BQ-Codron Workspace hand-off. Mirrors the website's
- * src/lib/codron-handoff.ts. The chat only OFFERS a workspace; nothing is created
- * until the user accepts and then confirms the workspace and its price.
+ * src/lib/codron-handoff.ts. Choosing the BQ-Codron model means "talk to my
+ * workspace": each message goes straight to the workspace agent. The first
+ * message of a chat starts a new workspace; later ones continue in it.
  */
 object CodronHandoff {
+    private const val PREFS = "bq_codron_chat_ws"
+
+    /** Workspace a Main Chat conversation is linked to on this device, if any. */
+    fun chatWorkspace(context: android.content.Context, chatKey: String?): String? =
+        chatKey?.takeIf { it.isNotBlank() }?.let {
+            context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(it, null)
+        }
+
+    fun rememberChatWorkspace(context: android.content.Context, chatKey: String?, workspaceId: String) {
+        if (chatKey.isNullOrBlank() || workspaceId.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        val editor = prefs.edit().putString(chatKey, workspaceId)
+        val keys = prefs.all.keys.toList()
+        if (keys.size > 100) keys.take(keys.size - 100).forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     private val buildVerb = Regex(
         "\\b(build|create|make|develop|code|program|write|generate|scaffold|set ?up|start|design|implement|deploy|train|model|rig|export|clone|fix|debug|refactor|add|port)\\b",
         RegexOption.IGNORE_CASE,
