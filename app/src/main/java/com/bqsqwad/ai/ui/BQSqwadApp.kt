@@ -4752,6 +4752,23 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                                 }
                             }
                         }
+                        if (!m.mine && !(busy && messages.lastOrNull()?.id == m.id) && CodronHandoff.hasProjectCode(m.text)) Row(
+                            Modifier.padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // A22: hand this code answer to a BQ-Codron workspace (the chat's own one if linked).
+                            listOf(false, true).forEach { publish ->
+                                AssistChip(
+                                    onClick = {
+                                        val idx = messages.indexOfFirst { it.id == m.id }
+                                        val q = messages.take(maxOf(idx, 0)).lastOrNull { it.mine }?.text
+                                        openCodron(CodronHandoff.codeHandoffPrompt(m.text, publish, q), historyId ?: codronChatKey)
+                                    },
+                                    label = { Text(if (publish) "Publish" else "Open in BQ-Codron", style = MaterialTheme.typography.labelMedium) },
+                                    leadingIcon = { Icon(if (publish) Icons.Default.Public else Icons.Default.Code, null, Modifier.size(16.dp)) },
+                                )
+                            }
+                        }
                         if (!m.mine && m.text.isNotBlank() && !(busy && messages.lastOrNull()?.id == m.id)) Row(
                             modifier = Modifier
                                 .fillMaxWidth()

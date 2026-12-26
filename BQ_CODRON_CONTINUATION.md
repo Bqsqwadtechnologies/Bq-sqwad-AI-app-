@@ -190,7 +190,7 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A19 Usage events, no personal data (create, run, publish, errors)
 - ☐ A20 Code editor: syntax colours, tabs, find/replace, go to file
 - ☐ A21 Android command search sheet
-- ☐ A22 "Open in BQ-Codron" and "Publish" buttons on Main Chat code answers
+- ✅ A22 "Open in BQ-Codron" and "Publish" buttons on Main Chat code answers — shown under answers with real code blocks (one-liners skipped). They hand the code, file names and the original question to the chat’s linked workspace (or a new one), which starts at once; Publish also asks the agent to publish and return the link. Helpers `codeBlocks`, `hasProjectCode`, `codeHandoffPrompt` in `codron-handoff.ts` (+2 tests) / `core/CodronHandoff.kt` (+2 tests)
 - ☐ A23 Screenshot/design → components (`image_to_code`)
 - ✅ A24 Review changes per file: keep or undo — Changes tab on both: per-file diff, Open, Keep, Undo (version saved first, confirm). Actions `keep_files`, `discard_file`; Android helper `core/CodronDiagnostics.kt` (+4 tests)
 - ☐ A25 Branches
@@ -254,3 +254,4 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - Website + app (pass 5): A28 duplicate a workspace.
 - Website + app (pass 6): A30 workspace list search, sort, folders and rename.
 - Website + app (pass 7): A11 PDF, ZIP and code-file attachments in workspace chat.
+- Website + app (pass 8): A22 Open in BQ-Codron and Publish buttons on Main Chat code answers.

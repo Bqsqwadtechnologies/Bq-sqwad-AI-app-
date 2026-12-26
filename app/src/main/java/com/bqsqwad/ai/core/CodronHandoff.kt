@@ -70,4 +70,35 @@ object CodronHandoff {
         val name = words.ifBlank { "My project" }
         return (name.first().uppercaseChar() + name.drop(1)).take(60)
     }
+
+    /* A22: "Open in BQ-Codron" and "Publish" on Main Chat code answers (same rules as the website). */
+    data class CodeBlock(val lang: String, val code: String, val file: String?)
+
+    private val FENCE = Regex("(?:^|\\n)([^\\n]*)\\n?(```|~~~)([^\\n]*)\\n([\\s\\S]*?)\\n\\2")
+    private val FILE = Regex("\\.[A-Za-z0-9]{1,6}$")
+    private val ABOVE = Regex("[`*]*([\\w./-]+\\.[A-Za-z0-9]{1,6})[`*:]*\\s*$")
+
+    fun codeBlocks(markdown: String): List<CodeBlock> = FENCE.findAll(markdown).mapNotNull { m ->
+        val info = m.groupValues[3].trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val lang = info.firstOrNull().orEmpty()
+        val fromInfo = info.drop(1).firstOrNull { FILE.containsMatchIn(it) } ?: lang.takeIf { FILE.containsMatchIn(it) }
+        val code = m.groupValues[4]
+        if (code.trim().lines().size < 3 && code.length < 80) null
+        else CodeBlock(if (fromInfo == lang) "" else lang.lowercase(), code, fromInfo ?: ABOVE.find(m.groupValues[1])?.groupValues?.get(1))
+    }.toList()
+
+    fun hasProjectCode(markdown: String): Boolean = codeBlocks(markdown).isNotEmpty()
+
+    fun codeHandoffPrompt(answer: String, publish: Boolean, question: String? = null): String {
+        val intro = if (publish) "Set up this code from my chat as a project, make sure it runs, then publish it as a website and give me the link."
+        else "Set up this code from my chat as a project, install what it needs and run it so I can see it in the preview."
+        val ask = question?.trim()?.takeIf { it.isNotEmpty() }?.let { "\n\nWhat I originally asked: ${it.take(600)}" }.orEmpty()
+        val body = StringBuilder()
+        for (b in codeBlocks(answer)) {
+            val chunk = "\n\n" + (b.file?.let { "File $it:\n" } ?: "") + "```${b.lang}\n${b.code}\n```"
+            if (body.length + chunk.length > 7000) { body.append("\n\n(More code was in the chat answer; ask me if you need it.)"); break }
+            body.append(chunk)
+        }
+        return (intro + ask + body).take(8000)
+    }
 }
