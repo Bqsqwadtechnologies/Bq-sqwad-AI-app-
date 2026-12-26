@@ -102,6 +102,10 @@ class CodronClient {
     }
     suspend fun site(workspaceId: String): JSONObject? = action(workspaceId, "site").optJSONObject("site")
     suspend fun unpublish(workspaceId: String) { action(workspaceId, "unpublish") }
+    /** Put an earlier published version back live (free and instant). Returns the updated site. */
+    suspend fun siteRollback(workspaceId: String, version: Int): JSONObject =
+        call("action", JSONObject().put("workspaceId", workspaceId).put("action", "site_rollback").put("version", version))
+            .optJSONObject("site") ?: JSONObject()
 
     // ---- Developer tools (same actions as the website's Versions and Tools panels) ----
 

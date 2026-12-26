@@ -1172,6 +1172,7 @@ private fun CodronPublishPane(
     var folder by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var confirmUnpublish by remember { mutableStateOf(false) }
+    var confirmRollback by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(wsId) {
         loading = true
         runCatching { client.site(wsId) }.onSuccess { s -> site = s; s?.optString("slug")?.let { slug = it } }
@@ -1194,8 +1195,12 @@ private fun CodronPublishPane(
                         Text("Checking publish status…", style = MaterialTheme.typography.bodySmall)
                     }
                     s != null -> {
-                        Text("● Live · version ${s.optInt("version")} · ${s.optInt("files")} files", style = MaterialTheme.typography.labelMedium,
+                        val live = s.optInt("liveVersion", s.optInt("version"))
+                        Text("● Live · version $live · ${s.optInt("files")} files", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary)
+                        if (live < s.optInt("version"))
+                            Text("Earlier version (newest is ${s.optInt("version")})", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary)
                         Text(s.optString("url"), fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                             textDecoration = TextDecoration.Underline, color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.clickable { openUrl(s.optString("url")) })
@@ -1205,6 +1210,35 @@ private fun CodronPublishPane(
                         }
                     }
                     else -> Text("Not published yet.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        val hist = site?.optJSONArray("history")
+        if (site != null && hist != null && hist.length() > 0) {
+            val live = site!!.optInt("liveVersion", site!!.optInt("version"))
+            ElevatedCard(shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.History, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                        Text("Published versions", fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("Something went wrong after an update? Put an earlier version back live in one tap.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    for (i in 0 until hist.length()) {
+                        val v = hist.optJSONObject(i) ?: continue
+                        val n = v.optInt("version")
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(if (n == live) "v$n · Live" else "v$n", fontWeight = FontWeight.Medium,
+                                    color = if (n == live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                Text("${v.optString("publishedAt").take(16).replace('T', ' ')} · ${v.optInt("files")} files",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (n != live) OutlinedButton(enabled = !busy, onClick = { confirmRollback = n }) {
+                                Icon(Icons.Default.Restore, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Make live")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1234,6 +1268,26 @@ private fun CodronPublishPane(
         }
         Text("Up to 15 MB. Published pages run in a secure sandbox, separate from your BQ Sqwad AI account.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    confirmRollback?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmRollback = null },
+            title = { Text("Put version $target back live?") },
+            text = { Text("Visitors will see it right away. You can switch back at any time.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRollback = null
+                    scope.launch {
+                        busy = true; err = null
+                        runCatching { client.siteRollback(wsId, target) }
+                            .onSuccess { site = it }
+                            .onFailure { err = it.message ?: "Could not switch versions. Try again." }
+                        busy = false
+                    }
+                }) { Text("Make live") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRollback = null }) { Text("Cancel") } },
+        )
     }
     if (confirmUnpublish) AlertDialog(
         onDismissRequest = { confirmUnpublish = false },
