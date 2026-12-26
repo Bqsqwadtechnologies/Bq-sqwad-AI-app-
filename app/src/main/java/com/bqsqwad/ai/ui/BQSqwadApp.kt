@@ -3900,8 +3900,7 @@ CRITICAL SECURITY: You do NOT have access to administrative dashboards or staff 
                             mimeType = "application/pdf",
                             fileUri = stagedUri.toString()
                         )
-                        generatedPdfNotice = "\n\nPDF created and saved to Downloads/BQ Sqwad AI. PDF generation charge: " +
-                            String.format(java.util.Locale.US, "%.2f", charged).trimEnd('0').trimEnd('.') + " credits."
+                        generatedPdfNotice = "\n\nPDF created and saved to Downloads/BQ Sqwad AI."
                     } catch (pdfError: Throwable) {
                         stagedUri?.let { uri -> withContext(Dispatchers.IO) { runCatching { context.contentResolver.delete(uri, null, null) } } }
                         generatedPdfNotice = "\n\nI could not finish the PDF: " +
@@ -6677,7 +6676,7 @@ fun CameraWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = f
                 liveCameraPriceLabel = if (cameraRate.isFinite()) {
                     val normal = String.format(java.util.Locale.US, "%.6f", cameraRate)
                     val smart = if (dictationRate.isFinite()) String.format(java.util.Locale.US, "%.6f", cameraRate + dictationRate) else "unavailable"
-                    "Live Camera / Share Screen: $normal credits/min · Smart: $smart credits/min"
+                    "Live Camera / Share Screen · paid from your credits balance"
                 } else "Live Camera price unavailable"
             }
             .onFailure { liveCameraPriceLabel = "Live Camera price unavailable" }
@@ -7752,7 +7751,7 @@ fun VoiceWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = fa
                 liveVoicePriceLabel = if (voiceRate.isFinite()) {
                     val normal = String.format(java.util.Locale.US, "%.6f", voiceRate)
                     val smart = if (dictationRate.isFinite()) String.format(java.util.Locale.US, "%.6f", voiceRate + dictationRate) else "unavailable"
-                    "Live Voice: $normal credits/min · Smart Practice: $smart credits/min"
+                    "Live Voice · paid from your credits balance"
                 } else "Live Voice price unavailable"
             }
             .onFailure { liveVoicePriceLabel = "Live Voice price unavailable" }
@@ -8645,7 +8644,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onOpenSign
                         .putFloat("chat_background_brightness", customChatBackgroundBrightness)
                         .apply()
                     customChatBackgroundUri = downloadUrl
-                    settingsNotice = "Chat background saved to your account and synced with the website. ${String.format(java.util.Locale.US, "%.2f", charged).trimEnd('0').trimEnd('.')} credits charged."
+                    settingsNotice = "Chat background saved to your account and synced with the website."
                     (context as? android.app.Activity)?.recreate()
                 }.onFailure {
                     settingsNotice = safeUserFacingIssue(it, "Chat background was not changed. Check your connection and available credits.")

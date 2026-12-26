@@ -432,7 +432,7 @@ fun CompleteLearningStudioWorkspace(
                         }
                         Text(
                             "Credits: " + (learningCredits?.let { "%.2f".format(it) } ?: "…") +
-                                " · after the free allowance, lessons use credits based on length. Exam Prep is billed at ${formatMultiplier(examMultiplier)}.",
+                                " · paid from your credits balance.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -490,7 +490,7 @@ fun CompleteLearningStudioWorkspace(
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(item.icon, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(if (item.id == "Exam") "${item.name} · ${formatMultiplier(examMultiplier)}" else item.name)
+                                Text(item.name)
                             }
                         },
                         colors = FilterChipDefaults.filterChipColors(

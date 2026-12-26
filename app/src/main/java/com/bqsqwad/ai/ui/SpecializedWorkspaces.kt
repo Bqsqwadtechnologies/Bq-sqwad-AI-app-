@@ -211,8 +211,7 @@ fun TruthGuardWorkspace(onOpenPlans: () -> Unit = {}) {
         analysis?.let { SurfaceCard("Latest TruthGuard analysis", it) }
 
         if (sources.isNotEmpty()) {
-            val chargedCredits = sources.size * 0.6
-            Text("Evidence sources · Visited ${sources.size} sources (charged ${chargeFormat(chargedCredits)} credits)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Evidence sources · Visited ${sources.size} sources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             sources.forEachIndexed { index, source ->
                 SurfaceCard(
                     "[${index + 1}] ${source.title}",

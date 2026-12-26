@@ -303,6 +303,8 @@ private val CODRON_TABS = listOf(
     "Preview" to Icons.Default.Visibility,
     "Changes" to Icons.Default.Difference,
     "Publish" to Icons.Default.Public,
+    "Versions" to Icons.Default.History,
+    "Tools" to Icons.Default.Build,
 )
 
 private val QUICK_ACTIONS = listOf(
@@ -380,6 +382,8 @@ private fun CodronWorkspaceView(
                     2 -> CodronTerminalPane(client, wsId)
                     3 -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
                     4 -> CodronChangesPane(client, wsId)
+                    6 -> CodronVersionsPane(client, wsId) { notice = "Files restored. Open the Code tab to see them." }
+                    7 -> CodronToolsPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
                     else -> CodronPublishPane(
                         client, wsId,
                         openUrl = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },

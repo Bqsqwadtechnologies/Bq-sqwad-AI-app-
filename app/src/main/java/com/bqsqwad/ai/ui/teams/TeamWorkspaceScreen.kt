@@ -426,7 +426,7 @@ fun TeamWorkspaceScreen(
                     ) { Text("Join") }
                 } else {
                     Text(
-                        "Member messages: $memberMessagePrice credits each (set by BQ Sqwad admin)",
+                        "Member messages are paid from your personal balance.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -708,13 +708,6 @@ fun TeamWorkspaceScreen(
                                             )
                                         }
                                     }
-                                    if (m.credits != null && m.credits > 0) {
-                                        Text(
-                                            String.format(java.util.Locale.US, "%.5f credits", m.credits),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -753,8 +746,7 @@ fun TeamWorkspaceScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Text(
-                                    "Voice note · " + formatVoiceDuration(voiceSeconds) + " · " +
-                                        String.format(java.util.Locale.US, "%.5f credits", TeamMessagePricing.voicePrice(voiceSeconds)),
+                                    "Voice note · " + formatVoiceDuration(voiceSeconds),
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,

@@ -103,6 +103,55 @@ class CodronClient {
     suspend fun site(workspaceId: String): JSONObject? = action(workspaceId, "site").optJSONObject("site")
     suspend fun unpublish(workspaceId: String) { action(workspaceId, "unpublish") }
 
+    // ---- Developer tools (same actions as the website's Versions and Tools panels) ----
+
+    /** Saved versions, newest first: { version, sha, createdAt, label }. */
+    suspend fun checkpoints(workspaceId: String): JSONArray =
+        action(workspaceId, "checkpoints").optJSONArray("checkpoints") ?: JSONArray()
+
+    suspend fun saveCheckpoint(workspaceId: String, label: String): JSONObject =
+        action(workspaceId, "checkpoint", JSONObject().put("label", label.take(120))).optJSONObject("checkpoint") ?: JSONObject()
+
+    /** Restores every file; the server saves the current state as a new version first. */
+    suspend fun restoreCheckpoint(workspaceId: String, version: Int) {
+        call("action", JSONObject().put("workspaceId", workspaceId).put("action", "restore").put("version", version), readTimeoutMs = 180_000)
+    }
+
+    suspend fun runTests(workspaceId: String, filter: String? = null): JSONObject {
+        val extra = JSONObject().put("workspaceId", workspaceId).put("action", "run_tests")
+        if (!filter.isNullOrBlank()) extra.put("filter", filter.trim().take(120))
+        return call("action", extra, readTimeoutMs = 660_000).optJSONObject("tests") ?: JSONObject()
+    }
+
+    suspend fun lint(workspaceId: String, fix: Boolean): JSONObject =
+        call("action", JSONObject().put("workspaceId", workspaceId).put("action", "lint").put("fix", fix), readTimeoutMs = 360_000)
+            .optJSONObject("lint") ?: JSONObject()
+
+    suspend fun install(workspaceId: String, packages: List<String>, dev: Boolean): JSONObject =
+        call(
+            "action",
+            JSONObject().put("workspaceId", workspaceId).put("action", "install")
+                .put("packages", JSONArray(packages.take(20))).put("dev", dev),
+            readTimeoutMs = 660_000,
+        ).optJSONObject("install") ?: JSONObject()
+
+    suspend fun audit(workspaceId: String): JSONObject = action(workspaceId, "audit").optJSONObject("audit") ?: JSONObject()
+
+    suspend fun githubImport(workspaceId: String, repo: String, branch: String?) {
+        val extra = JSONObject().put("workspaceId", workspaceId).put("action", "github_import").put("repo", repo.trim())
+        if (!branch.isNullOrBlank() && branch.trim() != "main") extra.put("branch", branch.trim())
+        call("action", extra, readTimeoutMs = 360_000)
+    }
+
+    /** Returns the repository web address on success. */
+    suspend fun githubPush(workspaceId: String, repo: String, branch: String, message: String): String =
+        call(
+            "action",
+            JSONObject().put("workspaceId", workspaceId).put("action", "github_push").put("repo", repo.trim())
+                .put("branch", branch.trim().ifBlank { "main" }).put("message", message.trim().ifBlank { "Update from BQ-Codron" }),
+            readTimeoutMs = 360_000,
+        ).optString("url")
+
     suspend fun accountCatalog(): JSONArray = call("account_catalog").optJSONArray("services") ?: JSONArray()
     suspend fun accounts(action: String, service: String? = null, values: Map<String, String>? = null): JSONArray {
         val body = JSONObject().put("action", action)

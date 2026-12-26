@@ -38,25 +38,15 @@ Work only through GitHub (commits to `main`). Don't change the separate Lovable 
 - **Prices hidden** from all BQ-Codron screens on web and app. Live Voice and Live Camera rates and the PDF price are hidden in the app.
 
 ---
-
-## 3. Finish the price removal everywhere else
-
-Remove what users are charged from these user-facing places. Keep the balance and top-up. Keep the plan and credit-pack purchase page (`routes/credits.tsx`), because people need to see what they are buying.
-
-**Website**
-- `components/chat/GeneratedVideo.tsx:206` — "{credits} credits"
-- `components/organization/OrgAssistant.tsx:138`, `OrganizationConsole.tsx:1177` — per-turn and per-row credits. Keep these for organization admins only if the viewer is an admin; otherwise remove.
-- `components/studio/StudioConfirmDialog.tsx:55`, `StudioWorkbench.tsx:100`, `studio-shared.tsx:207,233`, `ImageEditPanel.tsx:209`, `VideoEditPanel.tsx:670-743`
-- `routes/animation.index.tsx:45,51,229-231,309,430`, `routes/animation.official.tsx:252`
-- `routes/companion.tsx:459,830` — "0 credits" wording
-- Rewrite "You need X credits" messages as "You don't have enough credits for this. Top up to continue."
-
-**Android**
-- Search the app for `credits` in string literals outside admin screens, then apply the same rule. Start with the studio, animation, video and companion screens, and the team pool messages in `TeamWorkspaceScreen.kt`.
+- **Developer tools (Dec 26 pass).** Shared module `src/lib/codron-devtools.ts` (pure, 14 tests in `codron-devtools.test.ts`) plus `codron-devtools.server.ts` (sandbox runner, GitHub token redaction). Workspace actions on web and app: `checkpoints`, `checkpoint`, `restore`, `run_tests`, `lint`, `install`, `audit`, `github_import`, `github_push` (all through `codronWorkspaceAction`, so `/api/native/codron` `op: "action"` already forwards them).
+  - Agent tools: `checkpoint_create`, `checkpoint_list`, `checkpoint_restore`, `run_tests`, `lint_and_fix`, `install_package`, `site_audit` (static HTML audit for performance, accessibility, SEO, best practices — not real Lighthouse yet), `github_import`, `github_push`. Prompt guidance updated.
+  - Website: Versions tab (`components/codron/VersionsPanel.tsx`), Tools tab (`ToolsPanel.tsx`: tests, lint/fix, site quality scores, packages, GitHub), Ctrl/Cmd+K command palette (`CommandPalette.tsx`).
+  - Android: `CodronClient.kt` methods for each action, new `ui/CodronToolsPanes.kt` with Versions and Tools tabs (loading/empty/error states, confirm before restore and push).
+- **Price removal finished** per the old section 3: video, studio, image/video edit, animation (user studio), Companion, route card, wallpaper toast, team chat (web and app), TruthGuard, organization console (charges now only for org admins with `org.manage`), Android Live Voice/Camera rates, PDF charge, team message prices, evidence-source charges, Learning Studio multiplier. `animation.official.tsx` keeps its rate because it is admin-only. Balance, top-up and `routes/credits.tsx` stay.
 
 ---
 
-## 4. Features and tools to add next (both platforms)
+## 3. Features and tools to add next (both platforms)
 
 Where each part goes:
 - **Agent tools:** `src/lib/codron-agent.server.ts`, with matching guidance in `codron-agent-prompt.ts`.
@@ -64,6 +54,9 @@ Where each part goes:
 - **UI:** website `src/routes/codron.tsx` (put new panels under `src/components/codron/`) and Android `CodronWorkspaceScreen.kt`.
 
 ### A. Agent tools (BQ-Codron can call these itself)
+
+Done: 1, 2, 3, 4, 8, and 6 as a static audit (`site_audit`). Next: 5, 7, 9–13, and upgrade 6 to real Lighthouse against the running preview.
+
 1. `checkpoint_create` / `checkpoint_restore` — save a snapshot of the workspace (git commit plus tag) before big changes. Show a "Versions" list with Restore.
 2. `github_push` / `github_import` — push to or clone a repository using the user's connected GitHub account (accounts system already exists).
 3. `run_tests` — detect the test runner (vitest, jest, pytest, gradle), run it, and return a summary of failures.
@@ -79,6 +72,9 @@ Where each part goes:
 13. `deploy_android` — wrap a published PWA as an installable Android package (TWA) and return the APK/AAB for download.
 
 ### B. Workspace UI
+
+Done: 2 on web (Android search sheet still to do), 6 (Versions; published-version rollback still to do). Next: 1, 3, 4, 5, 7–12, then the Android search sheet.
+
 1. **Code editor:** syntax highlighting, tabs, find and replace, go to file (web: CodeMirror 6; Android: a highlighted text field with a file switcher).
 2. **Command palette** (web Ctrl/Cmd+K; Android search sheet): new file, run, publish, restore version, open terminal.
 3. **Console panel:** live output from the running dev server, with build errors made clickable so they jump to the file and line.
@@ -102,7 +98,7 @@ Where each part goes:
 
 ---
 
-## 5. Definition of done for each feature
+## 4. Definition of done for each feature
 
 - Works on the website **and** the Android app through the shared API.
 - Priced in `codron-pricing.ts` if it's paid, with a test. No price shown to users.
