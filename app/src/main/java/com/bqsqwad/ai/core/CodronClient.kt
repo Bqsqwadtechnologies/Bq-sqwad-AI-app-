@@ -169,6 +169,39 @@ class CodronClient {
         return call("action", extra.put("workspaceId", workspaceId).put("action", "screenshot"), readTimeoutMs = 200_000)
     }
 
+    // ---- Sharing: people, teams, roles, monthly limits and activity (same as the website) ----
+
+    suspend fun sharing(action: String, workspaceId: String? = null, extra: JSONObject = JSONObject()): JSONObject {
+        if (workspaceId != null) extra.put("workspaceId", workspaceId)
+        return call("sharing", extra.put("action", action))
+    }
+    suspend fun people(workspaceId: String): JSONObject = sharing("people", workspaceId)
+    suspend fun activity(workspaceId: String): JSONArray = sharing("activity", workspaceId).optJSONArray("activity") ?: JSONArray()
+    suspend fun shareableTeams(): JSONArray = sharing("my_teams").optJSONArray("teams") ?: JSONArray()
+
+    /** Returns true when an invite was saved (the person has no account yet). */
+    suspend fun addPerson(workspaceId: String, email: String, role: String, spendLimit: Double?): Boolean =
+        sharing(
+            "add_person", workspaceId,
+            JSONObject().put("email", email).put("role", role).put("spendLimit", spendLimit ?: JSONObject.NULL),
+        ).optBoolean("invited")
+
+    suspend fun updatePersonRole(workspaceId: String, key: String, role: String) {
+        sharing("update_person", workspaceId, JSONObject().put("key", key).put("role", role))
+    }
+    suspend fun updatePersonLimit(workspaceId: String, key: String, spendLimit: Double?) {
+        sharing("update_person", workspaceId, JSONObject().put("key", key).put("spendLimit", spendLimit ?: JSONObject.NULL))
+    }
+    suspend fun removePerson(workspaceId: String, key: String) { sharing("remove_person", workspaceId, JSONObject().put("key", key)) }
+    suspend fun leave(workspaceId: String) { sharing("leave", workspaceId) }
+    suspend fun addTeam(workspaceId: String, teamId: String, role: String) {
+        sharing("add_team", workspaceId, JSONObject().put("teamId", teamId).put("role", role))
+    }
+    suspend fun updateTeam(workspaceId: String, teamId: String, role: String) {
+        sharing("update_team", workspaceId, JSONObject().put("teamId", teamId).put("role", role))
+    }
+    suspend fun removeTeam(workspaceId: String, teamId: String) { sharing("remove_team", workspaceId, JSONObject().put("teamId", teamId)) }
+
     suspend fun accountCatalog(): JSONArray = call("account_catalog").optJSONArray("services") ?: JSONArray()
     suspend fun accounts(action: String, service: String? = null, values: Map<String, String>? = null): JSONArray {
         val body = JSONObject().put("action", action)

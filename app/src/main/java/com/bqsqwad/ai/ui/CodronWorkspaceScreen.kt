@@ -39,6 +39,7 @@ import com.bqsqwad.ai.core.CodronHandoff
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.bqsqwad.ai.core.CodronClient
 import com.bqsqwad.ai.core.CodronClient.AgentEvent
+import com.bqsqwad.ai.core.CodronRoles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -211,9 +212,25 @@ fun CodronWorkspaceScreen(
                                             "error" -> "Needs attention" to MaterialTheme.colorScheme.error
                                             else -> "Stopped" to MaterialTheme.colorScheme.onSurfaceVariant
                                         }
-                                        Text("● $stLabel", style = MaterialTheme.typography.labelSmall, color = stColor)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("● $stLabel", style = MaterialTheme.typography.labelSmall, color = stColor)
+                                            val role = CodronRoles.normalize(ws.optString("role"))
+                                            if (role != CodronRoles.OWNER) {
+                                                Spacer(Modifier.width(8.dp))
+                                                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                                    val via = ws.optString("teamName").takeIf { ws.optString("sharedVia") == "team" && it.isNotBlank() }
+                                                    Text(
+                                                        (if (via != null) "Team $via" else "Shared") + " · " + CodronRoles.label(role),
+                                                        Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                        style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
-                                    IconButton(onClick = { confirmDelete = ws }) { Icon(Icons.Default.DeleteOutline, "Delete workspace") }
+                                    if (CodronRoles.can(CodronRoles.normalize(ws.optString("role")), "delete"))
+                                        IconButton(onClick = { confirmDelete = ws }) { Icon(Icons.Default.DeleteOutline, "Delete workspace") }
                                 }
                             }
                         }
@@ -347,7 +364,10 @@ private fun CodronWorkspaceView(
     var zipBusy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var shareOpen by remember { mutableStateOf(false) }
+    val role = CodronRoles.normalize(ws.optString("role"))
     if (settingsOpen) CodronSettingsDialog(client, wsId) { settingsOpen = false }
+    if (shareOpen) CodronShareDialog(client, wsId, ws.optString("name"), onLeft = onBack) { shareOpen = false }
     val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         val bytes = zipBytes
         if (uri != null && bytes != null) {
@@ -375,14 +395,19 @@ private fun CodronWorkspaceView(
                         zipBusy = false
                     }
                 }) { if (zipBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Download, "Download ZIP") }
-                IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Default.Settings, "Project settings") }
-                IconButton(onClick = onAccounts) { Icon(Icons.Default.Key, "Connected accounts") }
-                IconButton(onClick = {
-                    scope.launch { runCatching { client.action(wsId, "stop") }; onBack() }
-                }) { Icon(Icons.Default.PowerSettingsNew, "Pause workspace") }
-                Button(onClick = { tab = 5 }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.padding(end = 6.dp)) {
-                    Icon(Icons.Default.RocketLaunch, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Publish")
-                }
+                IconButton(onClick = { shareOpen = true }) { Icon(Icons.Default.GroupAdd, "Share workspace") }
+                if (CodronRoles.can(role, "settings"))
+                    IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Default.Settings, "Project settings") }
+                if (role == CodronRoles.OWNER)
+                    IconButton(onClick = onAccounts) { Icon(Icons.Default.Key, "Connected accounts") }
+                if (CodronRoles.can(role, "run"))
+                    IconButton(onClick = {
+                        scope.launch { runCatching { client.action(wsId, "stop") }; onBack() }
+                    }) { Icon(Icons.Default.PowerSettingsNew, "Pause workspace") }
+                if (CodronRoles.can(role, "publish"))
+                    Button(onClick = { tab = 5 }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.padding(end = 6.dp)) {
+                        Icon(Icons.Default.RocketLaunch, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Publish")
+                    }
             },
         )
     }) { pad ->
@@ -401,7 +426,8 @@ private fun CodronWorkspaceView(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    0 -> CodronAgentPane(client, wsId, pricing, onTopUp, initialPrompt, onInitialPromptSent, ws.optString("template"))
+                    0 -> CodronAgentPane(client, wsId, pricing, onTopUp, initialPrompt, onInitialPromptSent, ws.optString("template"),
+                        readOnly = !CodronRoles.can(role, "chat"))
                     1 -> CodronFilesPane(client, wsId)
                     2 -> CodronTerminalPane(client, wsId)
                     3 -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
@@ -429,6 +455,7 @@ private fun CodronAgentPane(
     client: CodronClient, wsId: String, pricing: JSONObject?, onTopUp: () -> Unit,
     initialPrompt: String? = null, onInitialPromptSent: () -> Unit = {},
     template: String = "",
+    readOnly: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -514,7 +541,8 @@ private fun CodronAgentPane(
         if (!first.isNullOrBlank() && !initialSent) {
             initialSent = true
             onInitialPromptSent()
-            send(first)
+            if (readOnly) error = "You have view access here, so BQ-Codron can't start that request in this workspace."
+            else send(first)
         }
     }
 
@@ -636,7 +664,13 @@ private fun CodronAgentPane(
             }
         }
 
-        Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).imePadding()) {
+        if (readOnly) Surface(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+            Text("You have view access. Ask the owner for Editor access to give BQ-Codron tasks here.",
+                Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).imePadding()) {
             CodronComposer(
                 value = input, onValueChange = { input = it }, busy = busy,
                 planMode = planMode, onPlanModeChange = { planMode = it },
