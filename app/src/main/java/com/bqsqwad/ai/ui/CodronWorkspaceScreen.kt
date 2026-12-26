@@ -642,6 +642,9 @@ private fun CodronWorkspaceView(
                         onAsk = { text -> askPrompt = text; tab = 0 },
                     )
                 }
+                // A50: first-run tour; each step opens its tab.
+                CodronTourCard(CodronRoles.can(role, "chat"), onTab = { name -> CODRON_TAB_INDEX[name]?.let { tab = it } },
+                    modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
     }

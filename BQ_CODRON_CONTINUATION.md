@@ -220,7 +220,7 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A47 Compact BQ Sqwad AI artwork as the waiting indicator
 - ☐ A48 Business workspace phone layout + owner-assigned roles
 - ☐ A49 Accessibility pass (screen readers, TalkBack, contrast, text size)
-- ☐ A50 First-run tour (app and first BQ-Codron workspace)
+- ☐ A50 First-run tour (app and first BQ-Codron workspace) — **workspace part done (pass 9):** 5-step tour card on first workspace open (Chat → Code → Preview → Changes → Publish, each step opens its tab), once per device, not for viewers. Web `components/codron/WorkspaceTour.tsx` + `lib/codron-tour.ts` (+tests); app `ui/CodronTourCard.kt` + `core/CodronTour.kt` (+tests). **Still to do:** the app-wide tour for the main app screens.
 
 **F1 Main Chat:** ☐1 edit and regenerate · ☐2 branch from a reply · ☐3 pin/star replies · ☐4 search all chats · ☐5 chat folders with shared instructions · ☐6 export PDF/Markdown · ☐7 read-only share link · ☐8 inline sources with previews · ☐9 stop and continue · ☐10 reply length and tone per chat
 **F2 Live Voice:** ☐1 reliable barge-in · ☐2 live captions · ☐3 save transcript to chat · ☐4 voice picker previews · ☐5 push-to-talk · ☐6 auto-reconnect · ☐7 speaking speed · ☐8 language auto-detect · ☐9 screen-off hands-free (Android) · ☐10 summary after call
@@ -258,3 +258,4 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - Website + app (pass 9): A8 share sheet, A33 visitor error reports, A34 visitor counts, A35 SEO settings for published sites. New `src/lib/codron-site-extras.ts` (+7 tests), `components/codron/SiteInsights.tsx`; Android `core/CodronSiteExtras.kt` (+2 tests), `ui/CodronSitePanes.kt`.
 - Website + app (pass 9): A29 Trash with 30-day restore.
 - Website + app (pass 9): A32 comments on files and lines. Note: run the website tests with `npx vitest run --no-file-parallelism` in a busy sandbox — a few billing tests time out under full parallel load.
+- Website + app (pass 9): A50 workspace first-run tour (app-wide tour still open).
