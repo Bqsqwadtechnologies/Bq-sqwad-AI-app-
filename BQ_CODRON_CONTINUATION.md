@@ -172,7 +172,7 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A1 Visual edit: tap an element in the preview to change it
 - ☐ A2 Console panel with live preview output
 - ☐ A3 Clickable build errors → file and line
-- ☐ A4 Search results open at the exact line
+- ✅ A4 Search results open at the exact line — web: CodeMirror jumps to, selects and highlights the line; app: search hit selects the line and focuses the editor (CodronEditorText + test)
 - ☐ A5 Real Lighthouse on the running preview
 - ☐ A6 Per-project database setup + generated client code
 - ☐ A7 Custom domains for published sites
@@ -186,7 +186,7 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A15 Idle auto-pause notice with Keep working
 - ☐ A16 Retry with backoff on workspace/preview start
 - ☐ A17 Android offline mode with queued messages
-- ☐ A18 Editor autosave (web + app)
+- ✅ A18 Editor autosave (web + app) — web + app: saves 1.5 s after typing stops (editors and up), with a 'Saving… / All changes saved' status; viewers get a read-only editor
 - ☐ A19 Usage events, no personal data (create, run, publish, errors)
 - ☐ A20 Code editor: syntax colours, tabs, find/replace, go to file
 - ☐ A21 Android command search sheet

@@ -40,6 +40,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.bqsqwad.ai.core.CodronClient
 import com.bqsqwad.ai.core.CodronClient.AgentEvent
 import com.bqsqwad.ai.core.CodronRoles
+import androidx.compose.ui.focus.focusRequester
+import com.bqsqwad.ai.core.CodronEditorText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -444,7 +446,7 @@ private fun CodronWorkspaceView(
                 when (tab) {
                     0 -> CodronAgentPane(client, wsId, pricing, onTopUp, initialPrompt, onInitialPromptSent, ws.optString("template"),
                         readOnly = !CodronRoles.can(role, "chat"))
-                    1 -> CodronFilesPane(client, wsId)
+                    1 -> CodronFilesPane(client, wsId, canEdit = CodronRoles.can(role, "edit"))
                     2 -> CodronTerminalPane(client, wsId)
                     3 -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
                     4 -> CodronChangesPane(client, wsId)
@@ -918,7 +920,7 @@ private fun CodronAccountsDialog(client: CodronClient, onDismiss: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CodronFilesPane(client: CodronClient, wsId: String) {
+private fun CodronFilesPane(client: CodronClient, wsId: String, canEdit: Boolean = true) {
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var openPath by remember { mutableStateOf<String?>(null) }
@@ -938,12 +940,34 @@ private fun CodronFilesPane(client: CodronClient, wsId: String) {
     var matchCase by remember { mutableStateOf(false) }
     var hits by remember { mutableStateOf<List<JSONObject>?>(null) }
     var searching by remember { mutableStateOf(false) }
-    fun openFile(p: String) = scope.launch {
+    var selection by remember { mutableStateOf(androidx.compose.ui.text.TextRange.Zero) }
+    var saveState by remember { mutableStateOf("") }
+    val editorFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var jumpNonce by remember { mutableStateOf(0) }
+    fun openFile(p: String, line: Int = 0) = scope.launch {
         busy = true
         runCatching { client.action(wsId, "read", JSONObject().put("path", p)).optString("content") }
-            .onSuccess { content = it; dirty = false; msg = null; openPath = p }.onFailure { msg = it.message }
+            .onSuccess {
+                content = it; dirty = false; msg = null; saveState = ""; openPath = p
+                // Select the matched line so the editor scrolls to it.
+                val r = if (line > 0) CodronEditorText.lineRange(it, line) else 0 until 0
+                selection = androidx.compose.ui.text.TextRange(r.first, r.last + 1)
+                if (line > 0) jumpNonce++
+            }.onFailure { msg = it.message }
         busy = false
     }
+    // Autosave shortly after typing stops (editors and above only; the server checks again).
+    LaunchedEffect(content, dirty, openPath) {
+        val p = openPath
+        if (!dirty || p == null || !canEdit) return@LaunchedEffect
+        delay(CodronEditorText.AUTOSAVE_DELAY_MS)
+        val text = content
+        saveState = "Saving…"
+        runCatching { client.action(wsId, "write", JSONObject().put("path", p).put("content", text)) }
+            .onSuccess { if (content == text) dirty = false; saveState = "All changes saved" }
+            .onFailure { saveState = "Couldn't save automatically. Tap Save." }
+    }
+    LaunchedEffect(jumpNonce) { if (jumpNonce > 0) runCatching { editorFocus.requestFocus() } }
     fun search() = scope.launch {
         if (query.isBlank()) return@launch
         searching = true; msg = null
@@ -958,17 +982,25 @@ private fun CodronFilesPane(client: CodronClient, wsId: String) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { openPath = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to files") }
                 Text(path, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(enabled = dirty && !busy, onClick = {
+                if (canEdit) TextButton(enabled = dirty && !busy, onClick = {
                     scope.launch {
                         busy = true
                         runCatching { client.action(wsId, "write", JSONObject().put("path", path).put("content", content)) }
-                            .onSuccess { dirty = false; msg = "Saved." }.onFailure { msg = it.message }
+                            .onSuccess { dirty = false; saveState = "All changes saved" }.onFailure { msg = it.message }
                         busy = false
                     }
                 }) { Text("Save") }
             }
-            msg?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-            OutlinedTextField(content, { content = it; dirty = true }, Modifier.fillMaxSize(),
+            val status = msg ?: saveState.ifBlank { if (dirty) "Unsaved" else "" }
+            if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(
+                value = androidx.compose.ui.text.input.TextFieldValue(content, selection),
+                onValueChange = { v ->
+                    if (v.text != content) { content = v.text; dirty = true }
+                    selection = v.selection
+                },
+                modifier = Modifier.fillMaxSize().focusRequester(editorFocus),
+                readOnly = !canEdit,
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
         }
         return
@@ -1009,7 +1041,7 @@ private fun CodronFilesPane(client: CodronClient, wsId: String) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     items(list, key = { "h:$file:${it.optInt("line")}" }) { h ->
-                        Row(Modifier.fillMaxWidth().clickable { openFile(file) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable { openFile(file, h.optInt("line")) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
                             Text("${h.optInt("line")}", Modifier.width(36.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(h.optString("text"), fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
