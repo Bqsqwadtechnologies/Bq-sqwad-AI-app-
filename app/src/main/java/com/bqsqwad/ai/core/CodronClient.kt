@@ -78,6 +78,14 @@ class CodronClient {
         }
 
     suspend fun pricing() = call("pricing")
+    /** A30: rename or move to a folder (owner only; does not wake the workspace). */
+    suspend fun organize(workspaceId: String, name: String? = null, folder: String? = null): JSONObject {
+        val body = JSONObject().put("workspaceId", workspaceId)
+        name?.let { body.put("name", it) }
+        folder?.let { body.put("folder", it) }
+        return call("organize", body).optJSONObject("workspace") ?: JSONObject()
+    }
+
     suspend fun list(): JSONArray = call("list").optJSONArray("workspaces") ?: JSONArray()
     /** Server replies { workspace: {...} }; older servers wrapped it twice, so unwrap either shape. */
     suspend fun create(name: String, template: String): JSONObject {

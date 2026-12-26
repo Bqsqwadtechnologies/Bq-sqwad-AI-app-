@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -79,6 +80,11 @@ fun CodronWorkspaceScreen(
     var topup by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
     var confirmCopy by remember { mutableStateOf<JSONObject?>(null) }
+    // A30: search, sort, folders and rename.
+    var listQuery by rememberSaveable { mutableStateOf("") }
+    var listSort by rememberSaveable { mutableStateOf(com.bqsqwad.ai.core.CodronList.Sort.Recent) }
+    var listFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var organizing by remember { mutableStateOf<Pair<JSONObject, String>?>(null) }
     // Request handed over from Main Chat after the user tapped "Open workspace".
     var handoff by remember { mutableStateOf(initialPrompt) }
     var startPrompt by remember { mutableStateOf<String?>(null) }
@@ -198,8 +204,48 @@ fun CodronWorkspaceScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     if (workspaces.isEmpty()) Text("No workspaces yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val folders = remember(workspaces) { com.bqsqwad.ai.core.CodronList.folders(workspaces) }
+                    val shown = remember(workspaces, listQuery, listFolder, listSort, pricing) {
+                        com.bqsqwad.ai.core.CodronList.filter(workspaces, listQuery, listFolder, listSort) { templateLabel(pricing, it) }
+                    }
+                    if (workspaces.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = listQuery, onValueChange = { listQuery = it }, singleLine = true,
+                                placeholder = { Text("Search workspaces") },
+                                leadingIcon = { Icon(Icons.Default.Search, null) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            var sortOpen by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { sortOpen = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort: ${listSort.label}") }
+                                DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                                    com.bqsqwad.ai.core.CodronList.Sort.entries.forEach { o ->
+                                        DropdownMenuItem(
+                                            text = { Text((if (o == listSort) "✓ " else "") + o.label) },
+                                            onClick = { listSort = o; sortOpen = false },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (folders.isNotEmpty()) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                (listOf<String?>(null) + folders + listOf("")).forEach { f ->
+                                    FilterChip(
+                                        selected = listFolder == f, onClick = { listFolder = f },
+                                        label = { Text(when (f) { null -> "All"; "" -> "No folder"; else -> f }) },
+                                        leadingIcon = if (!f.isNullOrEmpty()) ({ Icon(Icons.Default.Folder, null, Modifier.size(16.dp)) }) else null,
+                                    )
+                                }
+                            }
+                        }
+                        if (shown.isEmpty()) Text("No workspaces match. Try another search or folder.",
+                            Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                    }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(workspaces, key = { it.optString("id") }) { ws ->
+                        items(shown, key = { it.optString("id") }) { ws ->
                             ElevatedCard(Modifier.fillMaxWidth().clickable { openWorkspace(ws) }, shape = RoundedCornerShape(16.dp)) {
                                 Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(40.dp)) {
@@ -208,7 +254,7 @@ fun CodronWorkspaceScreen(
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(ws.optString("name"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(templateLabel(pricing, ws.optString("template")),
+                                        Text(templateLabel(pricing, ws.optString("template")) + ws.optString("folder").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Spacer(Modifier.height(4.dp))
                                         val st = ws.optString("status")
@@ -234,8 +280,21 @@ fun CodronWorkspaceScreen(
                                             }
                                         }
                                     }
-                                    if (CodronRoles.normalize(ws.optString("role")) == CodronRoles.OWNER)
-                                        IconButton(onClick = { confirmCopy = ws }, enabled = !creating) { Icon(Icons.Default.ContentCopy, "Duplicate workspace") }
+                                    if (CodronRoles.normalize(ws.optString("role")) == CodronRoles.OWNER) {
+                                        var more by remember { mutableStateOf(false) }
+                                        Box {
+                                            IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, "More") }
+                                            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                                DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                                    onClick = { more = false; organizing = ws to "name" })
+                                                DropdownMenuItem(text = { Text(if (ws.optString("folder").isBlank()) "Move to a folder" else "Change folder") },
+                                                    leadingIcon = { Icon(Icons.Default.Folder, null) },
+                                                    onClick = { more = false; organizing = ws to "folder" })
+                                                DropdownMenuItem(text = { Text("Duplicate") }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                                                    enabled = !creating, onClick = { more = false; confirmCopy = ws })
+                                            }
+                                        }
+                                    }
                                     if (CodronRoles.can(CodronRoles.normalize(ws.optString("role")), "delete"))
                                         IconButton(onClick = { confirmDelete = ws }) { Icon(Icons.Default.DeleteOutline, "Delete workspace") }
                                 }
@@ -245,6 +304,38 @@ fun CodronWorkspaceScreen(
                 }
             }
         }
+    }
+
+    organizing?.let { (ws, field) ->
+        var value by remember(ws, field) { mutableStateOf(if (field == "name") ws.optString("name") else ws.optString("folder")) }
+        val folders = remember(workspaces) { com.bqsqwad.ai.core.CodronList.folders(workspaces) }
+        AlertDialog(
+            onDismissRequest = { organizing = null },
+            title = { Text(if (field == "name") "Rename workspace" else "Move to a folder") },
+            text = {
+                Column {
+                    OutlinedTextField(value = value, onValueChange = { value = it.take(if (field == "name") 80 else 40) }, singleLine = true,
+                        label = { Text(if (field == "name") "Name" else "Folder (leave empty for none)") })
+                    if (field == "folder" && folders.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            folders.forEach { f -> AssistChip(onClick = { value = f }, label = { Text(f) }) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = field == "folder" || value.isNotBlank(), onClick = {
+                    organizing = null
+                    scope.launch {
+                        runCatching {
+                            if (field == "name") client.organize(ws.optString("id"), name = value)
+                            else client.organize(ws.optString("id"), folder = value)
+                        }.onSuccess { load() }.onFailure { error = it.message ?: "Could not update the workspace." }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { organizing = null }) { Text("Cancel") } },
+        )
     }
 
     confirmCopy?.let { ws ->

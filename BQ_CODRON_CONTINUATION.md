@@ -198,7 +198,7 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A27 Scheduled tasks screen
 - ✅ A28 Duplicate a workspace — owners only; `create` with `copyFrom` keeps template and size, copies files and git history (no node_modules/build caches, max 25 MB packed) and reinstalls dependencies in the background; falls back to the template setup with a notice if copying fails. Website: Duplicate on each card; Android: copy icon + confirm
 - ☐ A29 Trash with 30-day restore
-- ☐ A30 Workspace list search, sort, folders
+- ✅ A30 Workspace list search, sort, folders — `codron-list.ts` (+3 tests) / `core/CodronList.kt` (+2 tests): search over name/template/folder, sort by last used/name/newest, folder chips; new owner-only op `organize` (rename or folder, does not wake the machine; rename is logged in Activity)
 - ☐ A31 Transfer ownership
 - ☐ A32 Comments on files/lines
 - ☐ A33 Published-site error reports back into the workspace
@@ -252,3 +252,4 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - Website + app (pass 3): A2 Console tab, A3 clickable errors + Problems card, A16 retry with backoff, A24 per-file Keep/Undo.
 - Website + app (pass 4): A12 voice input in the workspace composer, A15 idle notice with Keep working/Resume.
 - Website + app (pass 5): A28 duplicate a workspace.
+- Website + app (pass 6): A30 workspace list search, sort, folders and rename.
