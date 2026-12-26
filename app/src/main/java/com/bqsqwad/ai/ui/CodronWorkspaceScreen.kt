@@ -78,6 +78,7 @@ fun CodronWorkspaceScreen(
     var accountsOpen by remember { mutableStateOf(false) }
     var topup by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
+    var confirmCopy by remember { mutableStateOf<JSONObject?>(null) }
     // Request handed over from Main Chat after the user tapped "Open workspace".
     var handoff by remember { mutableStateOf(initialPrompt) }
     var startPrompt by remember { mutableStateOf<String?>(null) }
@@ -233,6 +234,8 @@ fun CodronWorkspaceScreen(
                                             }
                                         }
                                     }
+                                    if (CodronRoles.normalize(ws.optString("role")) == CodronRoles.OWNER)
+                                        IconButton(onClick = { confirmCopy = ws }, enabled = !creating) { Icon(Icons.Default.ContentCopy, "Duplicate workspace") }
                                     if (CodronRoles.can(CodronRoles.normalize(ws.optString("role")), "delete"))
                                         IconButton(onClick = { confirmDelete = ws }) { Icon(Icons.Default.DeleteOutline, "Delete workspace") }
                                 }
@@ -242,6 +245,30 @@ fun CodronWorkspaceScreen(
                 }
             }
         }
+    }
+
+    confirmCopy?.let { ws ->
+        AlertDialog(
+            onDismissRequest = { confirmCopy = null },
+            title = { Text("Duplicate “${ws.optString("name")}”?") },
+            text = { Text("Makes a new workspace with the same template, files and history. Dependencies reinstall in the background. It uses the same credits as creating a workspace.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmCopy = null
+                    scope.launch {
+                        creating = true
+                        runCatching { client.duplicate(ws) }
+                            .onSuccess { (copy, _) -> if (copy.has("id")) openWorkspace(copy); load() }
+                            .onFailure { e ->
+                                if (e.message?.contains("credit", true) == true) topup = true
+                                error = e.message ?: "Could not duplicate the workspace."
+                            }
+                        creating = false
+                    }
+                }) { Text("Duplicate") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCopy = null }) { Text("Cancel") } },
+        )
     }
 
     confirmDelete?.let { ws ->

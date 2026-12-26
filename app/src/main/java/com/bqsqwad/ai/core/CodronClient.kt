@@ -86,6 +86,17 @@ class CodronClient {
         return ws
     }
 
+    /** A28: copy a workspace (files and history; dependencies reinstall in the background). */
+    suspend fun duplicate(source: JSONObject): Pair<JSONObject, String?> {
+        val res = call(
+            "create",
+            JSONObject().put("name", "Copy of ${source.optString("name")}".take(80))
+                .put("template", source.optString("template")).put("copyFrom", source.optString("id")),
+        )
+        val ws = res.optJSONObject("workspace") ?: JSONObject()
+        return ws to res.optString("notice").takeIf { it.isNotBlank() }
+    }
+
     suspend fun action(workspaceId: String, action: String, extra: JSONObject = JSONObject()): JSONObject =
         call("action", extra.put("workspaceId", workspaceId).put("action", action))
 

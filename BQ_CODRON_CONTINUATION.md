@@ -196,7 +196,7 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A25 Branches
 - ☐ A26 Task queue
 - ☐ A27 Scheduled tasks screen
-- ☐ A28 Duplicate a workspace
+- ✅ A28 Duplicate a workspace — owners only; `create` with `copyFrom` keeps template and size, copies files and git history (no node_modules/build caches, max 25 MB packed) and reinstalls dependencies in the background; falls back to the template setup with a notice if copying fails. Website: Duplicate on each card; Android: copy icon + confirm
 - ☐ A29 Trash with 30-day restore
 - ☐ A30 Workspace list search, sort, folders
 - ☐ A31 Transfer ownership
@@ -251,3 +251,4 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - **Next:** A20 (full-text search in chat history), A38 Android broadcast gate check, then the F-sections in order. Push after every item.
 - Website + app (pass 3): A2 Console tab, A3 clickable errors + Problems card, A16 retry with backoff, A24 per-file Keep/Undo.
 - Website + app (pass 4): A12 voice input in the workspace composer, A15 idle notice with Keep working/Resume.
+- Website + app (pass 5): A28 duplicate a workspace.
