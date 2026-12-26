@@ -618,7 +618,7 @@ private fun CodronWorkspaceView(
                     0 -> CodronAgentPane(client, wsId, pricing, onTopUp, askPrompt ?: initialPrompt,
                         { if (askPrompt != null) askPrompt = null else onInitialPromptSent() }, ws.optString("template"),
                         readOnly = !CodronRoles.can(role, "chat"))
-                    1 -> CodronFilesPane(client, wsId, canEdit = CodronRoles.can(role, "edit"), openRequest = openRequest) { openRequest = null }
+                    1 -> CodronFilesPane(client, wsId, canEdit = CodronRoles.can(role, "edit"), role = role, openRequest = openRequest) { openRequest = null }
                     2 -> CodronTerminalPane(client, wsId)
                     3 -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
                     4 -> CodronChangesReviewPane(client, wsId, canEdit = CodronRoles.can(role, "edit")) { p -> openAt(p, 0) }
@@ -1117,7 +1117,7 @@ private fun CodronAccountsDialog(client: CodronClient, onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CodronFilesPane(
-    client: CodronClient, wsId: String, canEdit: Boolean = true,
+    client: CodronClient, wsId: String, canEdit: Boolean = true, role: String = "owner",
     openRequest: Pair<String, Int>? = null, onOpenHandled: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
@@ -1204,9 +1204,14 @@ private fun CodronFilesPane(
                     if (v.text != content) { content = v.text; dirty = true }
                     selection = v.selection
                 },
-                modifier = Modifier.fillMaxSize().focusRequester(editorFocus),
+                modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(editorFocus),
                 readOnly = !canEdit,
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+            CodronFileComments(client, wsId, path, role) { line ->
+                val r = CodronEditorText.lineRange(content, line)
+                selection = androidx.compose.ui.text.TextRange(r.first, r.last + 1)
+                jumpNonce++
+            }
         }
         return
     }
