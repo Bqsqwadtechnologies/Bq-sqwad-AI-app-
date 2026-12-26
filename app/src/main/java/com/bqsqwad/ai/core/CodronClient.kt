@@ -129,6 +129,15 @@ class CodronClient {
     suspend fun searchCode(workspaceId: String, query: String, matchCase: Boolean = false, regex: Boolean = false): JSONObject =
         action(workspaceId, "search", JSONObject().put("query", query.take(200)).put("matchCase", matchCase).put("regex", regex))
     /** Put an earlier published version back live (free and instant). Returns the updated site. */
+    // A33/A34/A35: published-site insights (same actions as the website).
+    suspend fun siteStats(workspaceId: String): JSONObject = action(workspaceId, "site_stats").optJSONObject("stats") ?: JSONObject()
+    suspend fun siteErrors(workspaceId: String): JSONArray = action(workspaceId, "site_errors").optJSONArray("errors") ?: JSONArray()
+    suspend fun clearSiteErrors(workspaceId: String) { action(workspaceId, "site_errors_clear") }
+    suspend fun saveSiteSeo(workspaceId: String, seo: CodronSiteExtras.Seo): JSONObject =
+        action(workspaceId, "site_seo_set", JSONObject().put("seo", JSONObject()
+            .put("title", seo.title).put("description", seo.description).put("imageUrl", seo.imageUrl)
+            .put("hidden", seo.hidden).put("errorReports", seo.errorReports))).optJSONObject("site") ?: JSONObject()
+
     suspend fun siteRollback(workspaceId: String, version: Int): JSONObject =
         call("action", JSONObject().put("workspaceId", workspaceId).put("action", "site_rollback").put("version", version))
             .optJSONObject("site") ?: JSONObject()

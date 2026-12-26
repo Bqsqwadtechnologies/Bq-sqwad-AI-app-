@@ -495,6 +495,8 @@ private fun CodronWorkspaceView(
     var tab by remember { mutableIntStateOf(CODRON_TAB_INDEX[initialTab] ?: 0) }
     // A file + line to open in the Code tab (from Problems, Console or Changes).
     var openRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    // A request handed to the chat from another tab ("Ask BQ-Codron to fix").
+    var askPrompt by remember { mutableStateOf<String?>(null) }
     val openAt: (String, Int) -> Unit = { p, line -> openRequest = p to line; tab = 1 }
     // A15: real taps/typing reset the idle timer; live panels pause when idle.
     var lastInput by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -609,7 +611,8 @@ private fun CodronWorkspaceView(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    0 -> CodronAgentPane(client, wsId, pricing, onTopUp, initialPrompt, onInitialPromptSent, ws.optString("template"),
+                    0 -> CodronAgentPane(client, wsId, pricing, onTopUp, askPrompt ?: initialPrompt,
+                        { if (askPrompt != null) askPrompt = null else onInitialPromptSent() }, ws.optString("template"),
                         readOnly = !CodronRoles.can(role, "chat"))
                     1 -> CodronFilesPane(client, wsId, canEdit = CodronRoles.can(role, "edit"), openRequest = openRequest) { openRequest = null }
                     2 -> CodronTerminalPane(client, wsId)
@@ -631,6 +634,8 @@ private fun CodronWorkspaceView(
                                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), "Share link"))
                             }
                         },
+                        canPublish = CodronRoles.can(role, "publish"),
+                        onAsk = { text -> askPrompt = text; tab = 0 },
                     )
                 }
             }
@@ -1440,7 +1445,9 @@ private fun CodronChangesPane(client: CodronClient, wsId: String) {
 private fun CodronPublishPane(
     client: CodronClient, wsId: String,
     openUrl: (String) -> Unit, shareUrl: (String) -> Unit,
+    canPublish: Boolean = true, onAsk: (String) -> Unit = {},
 ) {
+    var refreshKey by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     var site by remember { mutableStateOf<JSONObject?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -1488,6 +1495,15 @@ private fun CodronPublishPane(
                     }
                     else -> Text("Not published yet.", style = MaterialTheme.typography.bodySmall)
                 }
+            }
+        }
+        site?.let { s ->
+            CodronSiteShareCard(s.optString("url"), s.optJSONObject("seo")?.optString("title")?.ifEmpty { null } ?: s.optString("title"), openUrl, shareUrl)
+            CodronSiteVisitorsCard(client, wsId, refreshKey)
+            CodronSiteErrorsCard(client, wsId, canPublish, refreshKey, onAsk)
+            CodronSiteSeoCard(client, wsId, s.optJSONObject("seo"), canPublish) { updated ->
+                if (updated.has("slug")) site = updated
+                refreshKey++
             }
         }
         val hist = site?.optJSONArray("history")

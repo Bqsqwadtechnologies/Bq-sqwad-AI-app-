@@ -176,7 +176,7 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A5 Real Lighthouse on the running preview
 - ☐ A6 Per-project database setup + generated client code
 - ☐ A7 Custom domains for published sites
-- ☐ A8 Read-only share link for a published site
+- ✅ A8 Read-only share link for a published site — Publish tab 'Share your site' card on web and app: system share sheet plus WhatsApp, X, Facebook, Telegram and Email links (`shareTargets` in `codron-site-extras.ts` / `core/CodronSiteExtras.kt`). The link is view-only; code stays private
 - ☐ A9 Templates gallery with preview images
 - ☐ A10 Published web app → downloadable Android package
 - ✅ A11 PDF and ZIP attachments in workspace chat — `codron-uploads.ts` (+3 tests) / `core/CodronUploads.kt` (+2 tests): PDFs, ZIPs and text/code files (max 10 MB, 4 at once) are saved to `uploads/` by new `codronUploadFile` / native op `upload` (edit permission); ZIPs unpack safely into `uploads/<name>/`, PDFs get a `.txt` with their text; the message tells the agent where they are. Images still go straight to the model
@@ -201,9 +201,9 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ✅ A30 Workspace list search, sort, folders — `codron-list.ts` (+3 tests) / `core/CodronList.kt` (+2 tests): search over name/template/folder, sort by last used/name/newest, folder chips; new owner-only op `organize` (rename or folder, does not wake the machine; rename is logged in Activity)
 - ☐ A31 Transfer ownership
 - ☐ A32 Comments on files/lines
-- ☐ A33 Published-site error reports back into the workspace
-- ☐ A34 Visitor counts for published sites
-- ☐ A35 SEO settings for published sites
+- ✅ A33 Published-site error reports back into the workspace — served HTML pages get a tiny reporter (max 5 per page view) that posts to `/sites/<slug>/__bq/error`; reports are cleaned, merged by message+file+line and kept (30) in `codronSiteErrors/<slug>` with a per-instance flood guard. Publish tab 'Visitor errors' card with Ask BQ-Codron to fix (sends a fix prompt to the chat) and Clear; agent tool `site_visitor_errors`. Actions `site_errors` (view) and `site_errors_clear` (publish). Owner can switch reports off
+- ✅ A34 Visitor counts for published sites — HTML page views counted per day (60 days kept) plus top referring hosts in `codronSiteStats/<slug>` — no IPs, cookies or other personal data. Action `site_stats` (view, free) returns today / 7 / 30 days / all time and a 30-day series; 'Visitors' card with bar chart on web and app
+- ✅ A35 SEO settings for published sites — Publish tab 'Search and sharing' card: page title, description, share image, hide from search engines, error reports switch. Stored as `seo` on the site record and injected into every served HTML page (title, description, Open Graph, Twitter card, robots) without republishing. Action `site_seo_set` (publish, free)
 
 **B. App-wide, workspaces and teams**
 - ☐ A36 Team settings: leave, transfer ownership, approve members
@@ -255,3 +255,4 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - Website + app (pass 6): A30 workspace list search, sort, folders and rename.
 - Website + app (pass 7): A11 PDF, ZIP and code-file attachments in workspace chat.
 - Website + app (pass 8): A22 Open in BQ-Codron and Publish buttons on Main Chat code answers.
+- Website + app (pass 9): A8 share sheet, A33 visitor error reports, A34 visitor counts, A35 SEO settings for published sites. New `src/lib/codron-site-extras.ts` (+7 tests), `components/codron/SiteInsights.tsx`; Android `core/CodronSiteExtras.kt` (+2 tests), `ui/CodronSitePanes.kt`.
