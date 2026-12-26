@@ -618,8 +618,8 @@ private fun CodronWorkspaceView(
                     0 -> CodronAgentPane(client, wsId, pricing, onTopUp, askPrompt ?: initialPrompt,
                         { if (askPrompt != null) askPrompt = null else onInitialPromptSent() }, ws.optString("template"),
                         readOnly = !CodronRoles.can(role, "chat"))
-                    1 -> CodronFilesPane(client, wsId, canEdit = CodronRoles.can(role, "edit"), role = role, openRequest = openRequest) { openRequest = null }
-                    2 -> CodronTerminalPane(client, wsId)
+                    1 -> CodronFilesPane(client, wsId, canEdit = com.bqsqwad.ai.core.CodronFilePolicy.USERS_CAN_EDIT_FILES && CodronRoles.can(role, "edit"), role = role, openRequest = openRequest) { openRequest = null }
+                    2 -> CodronTerminalPane(client, wsId, onAskChat = { tab = 0 })
                     3 -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
                     4 -> CodronChangesReviewPane(client, wsId, canEdit = CodronRoles.can(role, "edit")) { p -> openAt(p, 0) }
                     6 -> CodronVersionsPane(client, wsId) { notice = "Files restored. Open the Code tab to see them." }
@@ -1190,6 +1190,7 @@ private fun CodronFilesPane(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { openPath = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to files") }
                 Text(path, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!canEdit) Text("Read-only", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (canEdit) TextButton(enabled = dirty && !busy, onClick = {
                     scope.launch {
                         busy = true
@@ -1280,7 +1281,8 @@ private fun CodronFilesPane(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CodronTerminalPane(client: CodronClient, wsId: String) {
+private fun CodronTerminalPane(client: CodronClient, wsId: String, onAskChat: () -> Unit = {}) {
+    val canRun = com.bqsqwad.ai.core.CodronFilePolicy.USERS_CAN_EDIT_FILES
     val scope = rememberCoroutineScope()
     var log by remember { mutableStateOf("") }
     var cmd by remember { mutableStateOf("") }
@@ -1306,10 +1308,22 @@ private fun CodronTerminalPane(client: CodronClient, wsId: String) {
         }
     }
     Column(Modifier.fillMaxSize().padding(8.dp)) {
-        Text(log.ifBlank { "Run shell commands in your workspace." }, Modifier.weight(1f).fillMaxWidth()
+        if (!canRun) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(enabled = !busy, onClick = {
+                scope.launch {
+                    busy = true
+                    runCatching { client.action(wsId, "setup_log") }
+                        .onSuccess { r -> log = r.optString("log", r.optString("output")).ifBlank { "Nothing in the setup log yet." } }
+                        .onFailure { log = it.message ?: "Could not load the setup log. Try again." }
+                    busy = false
+                }
+            }) { Text("Setup log") }
+            TextButton(onClick = onAskChat) { Text("Ask BQ-Codron in Chat") }
+        }
+        Text(log.ifBlank { if (canRun) "Run shell commands in your workspace." else "BQ-Codron runs every command for you. Tap Setup log to see what it did, or ask in Chat." }, Modifier.weight(1f).fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(8.dp).verticalScroll(scroll),
             fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (canRun) Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(cmd, { cmd = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("npm run dev") },
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
             IconButton(onClick = { run(false) }, enabled = !busy) {
