@@ -5782,7 +5782,7 @@ private fun featurePrivacyHeading(w: Workspace): String = when (w) {
 private data class AppFeature(val id: String, val title: String, val description: String, val capability: String, val webSearch: Boolean = false)
 
 private val PRIMARY_ADVANCED_FEATURES = listOf(
-    AppFeature("codron", "Codron AI", "AI coding, repository understanding, debugging and controlled code changes.", "codron"),
+    AppFeature("codron", "BQ-Codron", "AI coding, repository understanding, debugging and controlled code changes.", "codron"),
     AppFeature("deep_research", "Deep Research", "Multi-step research with web evidence, source collection and report generation.", "deep_research", true),
     AppFeature("knowledge_graphs", "Knowledge Graphs", "Connect people, facts, documents and relationships into searchable knowledge.", "knowledge_graphs", true),
     AppFeature("semantic_file_search", "Semantic File Search", "Find relevant information across supported uploaded files by meaning.", "semantic_file_search"),
@@ -8539,7 +8539,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onOpenSign
             "chat" to "Chat", "image" to "Image", "file" to "Files", "training" to "Training",
             "system" to "System", "team_invite" to "Team invites", "team_join" to "Team joins",
             "team_message" to "Team messages", "task" to "Tasks", "sales" to "Sales",
-            "plan" to "Plans", "credits" to "Credits"
+            "plan" to "Plans", "credits" to "Credits", "codron" to "BQ-Codron"
         )
     }
     var settingsNotice by remember { mutableStateOf<String?>(null) }

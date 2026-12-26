@@ -202,6 +202,30 @@ class CodronClient {
     }
     suspend fun removeTeam(workspaceId: String, teamId: String) { sharing("remove_team", workspaceId, JSONObject().put("teamId", teamId)) }
 
+    // ---- Workspace notifications (same as the website's Notifications tab) ----
+
+    /** This person's notifications for one workspace, newest first, plus the unread count. */
+    suspend fun workspaceNotifications(workspaceId: String): JSONObject = sharing("notifications", workspaceId)
+    suspend fun markWorkspaceNotificationsRead(workspaceId: String, ids: List<String>? = null) {
+        val extra = JSONObject()
+        if (!ids.isNullOrEmpty()) extra.put("ids", JSONArray(ids.take(100)))
+        sharing("notifications_read", workspaceId, extra)
+    }
+    suspend fun notifyPrefs(workspaceId: String): CodronNotify.Prefs =
+        prefsFrom(sharing("notify_prefs", workspaceId).optJSONObject("prefs"))
+    suspend fun saveNotifyPrefs(workspaceId: String, prefs: CodronNotify.Prefs): CodronNotify.Prefs {
+        val topics = JSONObject()
+        prefs.topics.forEach { (k, v) -> topics.put(k, v) }
+        val body = JSONObject().put("prefs", JSONObject().put("muted", prefs.muted).put("topics", topics))
+        return prefsFrom(sharing("notify_prefs_set", workspaceId, body).optJSONObject("prefs"))
+    }
+    private fun prefsFrom(o: JSONObject?): CodronNotify.Prefs {
+        if (o == null) return CodronNotify.Prefs()
+        val t = o.optJSONObject("topics")
+        val topics = CodronNotify.TOPICS.associateWith { k -> if (t != null && t.has(k)) t.optBoolean(k, true) else true }
+        return CodronNotify.normalize(o.optBoolean("muted", false), topics)
+    }
+
     suspend fun accountCatalog(): JSONArray = call("account_catalog").optJSONArray("services") ?: JSONArray()
     suspend fun accounts(action: String, service: String? = null, values: Map<String, String>? = null): JSONArray {
         val body = JSONObject().put("action", action)

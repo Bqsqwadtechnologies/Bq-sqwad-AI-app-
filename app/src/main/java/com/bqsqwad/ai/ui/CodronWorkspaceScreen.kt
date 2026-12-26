@@ -347,7 +347,15 @@ private val CODRON_TABS = listOf(
     "Publish" to Icons.Default.Public,
     "Versions" to Icons.Default.History,
     "Tools" to Icons.Default.Build,
+    "Notifications" to Icons.Default.Notifications,
 )
+
+/** Tab index for each deep-link name (same names as the website). */
+private val CODRON_TAB_INDEX = mapOf(
+    "agent" to 0, "code" to 1, "terminal" to 2, "preview" to 3, "changes" to 4,
+    "publish" to 5, "versions" to 6, "tools" to 7, "notifications" to 8,
+)
+private const val NOTIFICATIONS_TAB = 8
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -355,11 +363,13 @@ private fun CodronWorkspaceView(
     client: CodronClient, ws: JSONObject, pricing: JSONObject?,
     onBack: () -> Unit, onAccounts: () -> Unit, onTopUp: () -> Unit,
     initialPrompt: String? = null, onInitialPromptSent: () -> Unit = {},
+    initialTab: String? = null,
 ) {
     val wsId = ws.optString("id")
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(CODRON_TAB_INDEX[initialTab] ?: 0) }
+    val unread = rememberCodronUnread(client, wsId, paused = tab == NOTIFICATIONS_TAB)
     var zipBytes by remember { mutableStateOf<ByteArray?>(null) }
     var zipBusy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -417,7 +427,13 @@ private fun CodronWorkspaceView(
                     Tab(
                         selected = tab == i, onClick = { tab = i },
                         text = { Text(label) },
-                        icon = { Icon(icon, null, Modifier.size(18.dp)) },
+                        icon = {
+                            if (i == NOTIFICATIONS_TAB && unread.intValue > 0)
+                                BadgedBox(badge = { Badge { Text(if (unread.intValue > 99) "99+" else unread.intValue.toString()) } }) {
+                                    Icon(icon, "Notifications, ${unread.intValue} unread", Modifier.size(18.dp))
+                                }
+                            else Icon(icon, null, Modifier.size(18.dp))
+                        },
                     )
                 }
             }
@@ -434,6 +450,7 @@ private fun CodronWorkspaceView(
                     4 -> CodronChangesPane(client, wsId)
                     6 -> CodronVersionsPane(client, wsId) { notice = "Files restored. Open the Code tab to see them." }
                     7 -> CodronToolsPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+                    NOTIFICATIONS_TAB -> CodronNotificationsPane(client, wsId) { unread.intValue = it }
                     else -> CodronPublishPane(
                         client, wsId,
                         openUrl = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
