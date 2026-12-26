@@ -350,14 +350,16 @@ private val CODRON_TABS = listOf(
     "Versions" to Icons.Default.History,
     "Tools" to Icons.Default.Build,
     "Notifications" to Icons.Default.Notifications,
+    "Console" to Icons.Default.Article,
 )
 
 /** Tab index for each deep-link name (same names as the website). */
 private val CODRON_TAB_INDEX = mapOf(
     "agent" to 0, "code" to 1, "terminal" to 2, "preview" to 3, "changes" to 4,
-    "publish" to 5, "versions" to 6, "tools" to 7, "notifications" to 8,
+    "publish" to 5, "versions" to 6, "tools" to 7, "notifications" to 8, "console" to 9,
 )
 private const val NOTIFICATIONS_TAB = 8
+private const val CONSOLE_TAB = 9
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -371,6 +373,9 @@ private fun CodronWorkspaceView(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var tab by remember { mutableIntStateOf(CODRON_TAB_INDEX[initialTab] ?: 0) }
+    // A file + line to open in the Code tab (from Problems, Console or Changes).
+    var openRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val openAt: (String, Int) -> Unit = { p, line -> openRequest = p to line; tab = 1 }
     val unread = rememberCodronUnread(client, wsId, paused = tab == NOTIFICATIONS_TAB)
     var zipBytes by remember { mutableStateOf<ByteArray?>(null) }
     var zipBusy by remember { mutableStateOf(false) }
@@ -446,12 +451,17 @@ private fun CodronWorkspaceView(
                 when (tab) {
                     0 -> CodronAgentPane(client, wsId, pricing, onTopUp, initialPrompt, onInitialPromptSent, ws.optString("template"),
                         readOnly = !CodronRoles.can(role, "chat"))
-                    1 -> CodronFilesPane(client, wsId, canEdit = CodronRoles.can(role, "edit"))
+                    1 -> CodronFilesPane(client, wsId, canEdit = CodronRoles.can(role, "edit"), openRequest = openRequest) { openRequest = null }
                     2 -> CodronTerminalPane(client, wsId)
                     3 -> CodronPreviewPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
-                    4 -> CodronChangesPane(client, wsId)
+                    4 -> CodronChangesReviewPane(client, wsId, canEdit = CodronRoles.can(role, "edit")) { p -> openAt(p, 0) }
                     6 -> CodronVersionsPane(client, wsId) { notice = "Files restored. Open the Code tab to see them." }
-                    7 -> CodronToolsPane(client, wsId) { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+                    7 -> CodronToolsPane(
+                        client, wsId,
+                        openUrl = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                        onOpenProblem = openAt,
+                    )
+                    CONSOLE_TAB -> CodronConsolePane(client, wsId, openAt)
                     NOTIFICATIONS_TAB -> CodronNotificationsPane(client, wsId) { unread.intValue = it }
                     else -> CodronPublishPane(
                         client, wsId,
@@ -920,7 +930,10 @@ private fun CodronAccountsDialog(client: CodronClient, onDismiss: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CodronFilesPane(client: CodronClient, wsId: String, canEdit: Boolean = true) {
+private fun CodronFilesPane(
+    client: CodronClient, wsId: String, canEdit: Boolean = true,
+    openRequest: Pair<String, Int>? = null, onOpenHandled: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var openPath by remember { mutableStateOf<String?>(null) }
@@ -968,6 +981,12 @@ private fun CodronFilesPane(client: CodronClient, wsId: String, canEdit: Boolean
             .onFailure { saveState = "Couldn't save automatically. Tap Save." }
     }
     LaunchedEffect(jumpNonce) { if (jumpNonce > 0) runCatching { editorFocus.requestFocus() } }
+    // Open a file at a line when another tab asks for it (Problems, Console, Changes).
+    LaunchedEffect(openRequest) {
+        val req = openRequest ?: return@LaunchedEffect
+        openFile(req.first, req.second)
+        onOpenHandled()
+    }
     fun search() = scope.launch {
         if (query.isBlank()) return@launch
         searching = true; msg = null
@@ -1129,7 +1148,7 @@ private fun CodronPreviewPane(client: CodronClient, wsId: String, openUrl: (Stri
             Button(enabled = !busy, onClick = {
                 scope.launch {
                     busy = true; err = null
-                    runCatching { client.action(wsId, "preview", JSONObject().put("port", port.toIntOrNull() ?: 5173)).optString("url") }
+                    runCatching { client.previewWithRetry(wsId, port.toIntOrNull() ?: 5173) }
                         .onSuccess { url = it; if (it.isNotBlank()) openUrl(it) }.onFailure { err = it.message }
                     busy = false
                 }

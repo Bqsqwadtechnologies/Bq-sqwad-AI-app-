@@ -159,6 +159,32 @@ class CodronClient {
             readTimeoutMs = 360_000,
         ).optString("url")
 
+    // ---- Problems, Console and per-file review (same actions as the website) ----
+
+    /** Type and lint problems: { problems: [{file,line,column,severity,message,source}], summary, checked }. */
+    suspend fun problems(workspaceId: String): JSONObject =
+        call("action", JSONObject().put("workspaceId", workspaceId).put("action", "problems"), readTimeoutMs = 360_000)
+
+    /** Newest output of the running app: { log, updatedAt, lines: [...], problems: [...] }. Retries brief network drops. */
+    suspend fun console(workspaceId: String, lines: Int = 300): JSONObject =
+        withRetry(attempts = 2, shouldRetry = { it is CodronException && it.code == "network" }) {
+            action(workspaceId, "console", JSONObject().put("lines", lines.coerceIn(20, 400)))
+        }.optJSONObject("console") ?: JSONObject()
+
+    /** Undo one file (a version is saved first on the server). */
+    suspend fun discardFile(workspaceId: String, path: String): JSONObject =
+        action(workspaceId, "discard_file", JSONObject().put("path", path))
+
+    /** Keep reviewed files (saves them as the new baseline). */
+    suspend fun keepFiles(workspaceId: String, paths: List<String>): Int =
+        action(workspaceId, "keep_files", JSONObject().put("paths", JSONArray(paths.take(200)))).optInt("kept")
+
+    /** A16: live preview link with retry and backoff on brief network drops (never on billing errors). */
+    suspend fun previewWithRetry(workspaceId: String, port: Int): String =
+        withRetry(attempts = 3, initialDelayMs = 1_000, shouldRetry = { it is CodronException && (it.code == "network" || it.code == "timeout") }) {
+            action(workspaceId, "preview", JSONObject().put("port", port)).optString("url")
+        }
+
     // --- Project secrets and settings (values are write-only; only names come back) ---
     suspend fun secrets(workspaceId: String): JSONArray = action(workspaceId, "secrets").optJSONArray("secrets") ?: JSONArray()
     suspend fun saveSecret(workspaceId: String, name: String, value: String): JSONArray =

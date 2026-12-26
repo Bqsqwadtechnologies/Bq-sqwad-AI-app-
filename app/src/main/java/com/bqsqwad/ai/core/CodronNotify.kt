@@ -42,7 +42,7 @@ object CodronNotify {
 
     /** Workspace tabs a notification link may open (same names as the website). */
     val DEEP_LINK_TABS = listOf(
-        "agent", "code", "terminal", "preview", "changes", "publish", "versions", "tools", "search", "notifications",
+        "agent", "code", "terminal", "preview", "changes", "publish", "versions", "tools", "search", "notifications", "console",
     )
 
     private val WS_LINK = Regex("^/codron\\?(?:[^#]*&)?ws=([A-Za-z0-9_-]{6,64})(?:[&#]|$)")

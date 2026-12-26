@@ -222,7 +222,10 @@ private fun BusyIcon(active: Boolean, icon: ImageVector) {
 }
 
 @Composable
-internal fun CodronToolsPane(client: CodronClient, wsId: String, openUrl: (String) -> Unit) {
+internal fun CodronToolsPane(
+    client: CodronClient, wsId: String, openUrl: (String) -> Unit,
+    onOpenProblem: ((String, Int) -> Unit)? = null,
+) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -254,6 +257,8 @@ internal fun CodronToolsPane(client: CodronClient, wsId: String, openUrl: (Strin
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         notice?.let { CodronNotice(it) { notice = null } }
+
+        if (onOpenProblem != null) CodronProblemsCard(client, wsId, onOpenProblem)
 
         ToolCard(Icons.Default.Science, "Run tests", "Finds your test runner (vitest, jest, pytest, gradle, cargo, go) and runs it.") {
             OutlinedTextField(filter, { filter = it.take(120) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
