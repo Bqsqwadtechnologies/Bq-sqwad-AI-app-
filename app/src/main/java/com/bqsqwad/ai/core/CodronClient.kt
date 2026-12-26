@@ -90,6 +90,12 @@ class CodronClient {
         return call("organize", body).optJSONObject("workspace") ?: JSONObject()
     }
 
+    // A29 Trash (owner only): list, restore, delete for good, empty.
+    suspend fun trash(): JSONArray = call("trash", JSONObject().put("action", "list")).optJSONArray("trash") ?: JSONArray()
+    suspend fun restoreFromTrash(workspaceId: String) { call("trash", JSONObject().put("action", "restore").put("workspaceId", workspaceId)) }
+    suspend fun deleteForever(workspaceId: String) { call("trash", JSONObject().put("action", "delete_forever").put("workspaceId", workspaceId)) }
+    suspend fun emptyTrash() { call("trash", JSONObject().put("action", "empty")) }
+
     suspend fun list(): JSONArray = call("list").optJSONArray("workspaces") ?: JSONArray()
     /** Server replies { workspace: {...} }; older servers wrapped it twice, so unwrap either shape. */
     suspend fun create(name: String, template: String): JSONObject {

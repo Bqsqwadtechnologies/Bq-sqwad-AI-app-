@@ -79,6 +79,7 @@ fun CodronWorkspaceScreen(
     var accountsOpen by remember { mutableStateOf(false) }
     var topup by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
+    var trashOpen by remember { mutableStateOf(false) }
     var confirmCopy by remember { mutableStateOf<JSONObject?>(null) }
     // A30: search, sort, folders and rename.
     var listQuery by rememberSaveable { mutableStateOf("") }
@@ -149,6 +150,7 @@ fun CodronWorkspaceScreen(
             title = { Text("BQ-Codron Workspace") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
+                IconButton(onClick = { trashOpen = true }) { Icon(Icons.Default.Delete, "Trash") }
                 IconButton(onClick = { accountsOpen = true }) { Icon(Icons.Default.Key, "Connected accounts") }
                 IconButton(onClick = { load() }) { Icon(Icons.Default.Refresh, "Refresh") }
             },
@@ -362,11 +364,13 @@ fun CodronWorkspaceScreen(
         )
     }
 
+    if (trashOpen) CodronTrashDialog(client, onRestored = { load() }) { trashOpen = false }
+
     confirmDelete?.let { ws ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete “${ws.optString("name")}”?") },
-            text = { Text("The workspace, its files and its agent history are removed permanently. Download a ZIP first if you want to keep the code. A published site stays online until you unpublish it.") },
+            title = { Text("Move “${ws.optString("name")}” to Trash?") },
+            text = { Text("You can restore it with all its files for 30 days from Trash. Its published site goes offline.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = null
@@ -375,7 +379,7 @@ fun CodronWorkspaceScreen(
                             .onSuccess { load() }
                             .onFailure { error = it.message ?: "Could not delete the workspace." }
                     }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text("Move to Trash", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
         )

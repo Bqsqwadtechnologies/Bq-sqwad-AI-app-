@@ -197,7 +197,7 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A26 Task queue
 - ☐ A27 Scheduled tasks screen
 - ✅ A28 Duplicate a workspace — owners only; `create` with `copyFrom` keeps template and size, copies files and git history (no node_modules/build caches, max 25 MB packed) and reinstalls dependencies in the background; falls back to the template setup with a notice if copying fails. Website: Duplicate on each card; Android: copy icon + confirm
-- ☐ A29 Trash with 30-day restore
+- ✅ A29 Trash with 30-day restore — Delete now moves a workspace to Trash: machine stops, published site goes offline, files kept 30 days. Trash dialog on the list screen (web `components/codron/TrashDialog.tsx`, app `ui/CodronTrashDialog.kt`) with Restore, Delete for good and Empty Trash. Rules in `codron-trash.ts` / `core/CodronTrash.kt` (+tests). Server fn `codronTrash`, native op `trash` (owner only); expired items are removed when Trash is listed; trashed workspaces don't count toward the 10-workspace limit and can't be opened until restored
 - ✅ A30 Workspace list search, sort, folders — `codron-list.ts` (+3 tests) / `core/CodronList.kt` (+2 tests): search over name/template/folder, sort by last used/name/newest, folder chips; new owner-only op `organize` (rename or folder, does not wake the machine; rename is logged in Activity)
 - ☐ A31 Transfer ownership
 - ☐ A32 Comments on files/lines
@@ -256,3 +256,4 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - Website + app (pass 7): A11 PDF, ZIP and code-file attachments in workspace chat.
 - Website + app (pass 8): A22 Open in BQ-Codron and Publish buttons on Main Chat code answers.
 - Website + app (pass 9): A8 share sheet, A33 visitor error reports, A34 visitor counts, A35 SEO settings for published sites. New `src/lib/codron-site-extras.ts` (+7 tests), `components/codron/SiteInsights.tsx`; Android `core/CodronSiteExtras.kt` (+2 tests), `ui/CodronSitePanes.kt`.
+- Website + app (pass 9): A29 Trash with 30-day restore.
