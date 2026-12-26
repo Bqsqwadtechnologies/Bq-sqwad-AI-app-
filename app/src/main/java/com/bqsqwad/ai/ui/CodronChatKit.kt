@@ -51,6 +51,34 @@ import java.io.ByteArrayOutputStream
  * and the Plan / Build switch.
  */
 
+/** A11: a PDF, ZIP or text file ready to save into the workspace. */
+data class CodronDoc(val name: String, val mime: String, val base64: String, val bytes: Int)
+
+/** Reads a picked document; null when it is not a PDF/ZIP/text file or is over 10 MB. Error text in the pair. */
+suspend fun loadCodronDoc(context: android.content.Context, uri: Uri): Pair<CodronDoc?, String?> = withContext(Dispatchers.IO) {
+    runCatching {
+        val cr = context.contentResolver
+        var name = "file"
+        cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) name = c.getString(0) ?: name
+        }
+        val mime = cr.getType(uri) ?: "application/octet-stream"
+        val kind = com.bqsqwad.ai.core.CodronUploads.kind(name, mime)
+            ?: return@runCatching null to "Attach a PDF, a ZIP or a text/code file."
+        val data = cr.openInputStream(uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(64 * 1024); var total = 0
+            while (true) {
+                val n = input.read(buf); if (n < 0) break
+                total += n; if (total > com.bqsqwad.ai.core.CodronUploads.MAX_BYTES) return@runCatching null to "$name is larger than 10 MB."
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        } ?: return@runCatching null to "That file couldn't be opened."
+        val type = if (mime == "application/octet-stream") when (kind) { "pdf" -> "application/pdf"; "zip" -> "application/zip"; else -> "text/plain" } else mime
+        CodronDoc(name, type, Base64.encodeToString(data, Base64.NO_WRAP), data.size) to null
+    }.getOrElse { null to "That file couldn't be opened." }
+}
+
 /** An image ready to send: mime type, base64 data and a small preview. */
 data class CodronImage(val mime: String, val base64: String, val preview: Bitmap)
 
@@ -203,6 +231,9 @@ fun CodronComposer(
     onRemoveImage: (Int) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    docs: List<CodronDoc> = emptyList(),
+    onAttachFile: (() -> Unit)? = null,
+    onRemoveDoc: (Int) -> Unit = {},
 ) {
     val shape = RoundedCornerShape(26.dp)
     val currentValue by rememberUpdatedState(value)
@@ -218,6 +249,16 @@ fun CodronComposer(
         shape = shape, color = Color.White, shadowElevation = 12.dp,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            if (docs.isNotEmpty()) Row(Modifier.padding(4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                docs.forEachIndexed { i, d ->
+                    InputChip(
+                        selected = false, onClick = { onRemoveDoc(i) },
+                        label = { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) },
+                        leadingIcon = { Icon(Icons.Default.Description, null, Modifier.size(16.dp)) },
+                        trailingIcon = { Icon(Icons.Default.Close, "Remove ${d.name}", Modifier.size(16.dp)) },
+                    )
+                }
+            }
             if (images.isNotEmpty()) Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 images.forEachIndexed { i, img ->
                     Box {
@@ -243,6 +284,9 @@ fun CodronComposer(
             Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 IconButton(onClick = onAttach, enabled = !busy && images.size < 3, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.AddPhotoAlternate, "Attach an image", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
+                if (onAttachFile != null) IconButton(onClick = onAttachFile, enabled = !busy && docs.size < com.bqsqwad.ai.core.CodronUploads.MAX_FILES, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.AttachFile, "Attach a PDF, ZIP or code file", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
                 CodronVoiceButton(voice, enabled = !busy)
                 SingleChoiceSegmentedButtonRow(Modifier.height(32.dp)) {

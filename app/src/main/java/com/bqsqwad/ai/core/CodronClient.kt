@@ -78,6 +78,10 @@ class CodronClient {
         }
 
     suspend fun pricing() = call("pricing")
+    /** A11: save a PDF/ZIP/text attachment into the workspace's uploads/ folder. */
+    suspend fun upload(workspaceId: String, name: String, mime: String, base64: String): JSONObject =
+        call("upload", JSONObject().put("workspaceId", workspaceId).put("filename", name).put("mediaType", mime).put("base64", base64), readTimeoutMs = 300_000)
+
     /** A30: rename or move to a folder (owner only; does not wake the workspace). */
     suspend fun organize(workspaceId: String, name: String? = null, folder: String? = null): JSONObject {
         val body = JSONObject().put("workspaceId", workspaceId)

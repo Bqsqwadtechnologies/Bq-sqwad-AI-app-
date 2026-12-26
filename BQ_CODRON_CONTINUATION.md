@@ -179,7 +179,7 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A8 Read-only share link for a published site
 - ☐ A9 Templates gallery with preview images
 - ☐ A10 Published web app → downloadable Android package
-- ☐ A11 PDF and ZIP attachments in workspace chat
+- ✅ A11 PDF and ZIP attachments in workspace chat — `codron-uploads.ts` (+3 tests) / `core/CodronUploads.kt` (+2 tests): PDFs, ZIPs and text/code files (max 10 MB, 4 at once) are saved to `uploads/` by new `codronUploadFile` / native op `upload` (edit permission); ZIPs unpack safely into `uploads/<name>/`, PDFs get a `.txt` with their text; the message tells the agent where they are. Images still go straight to the model
 - ✅ A12 Voice input in the workspace composer — website `CodronComposer` mic button reuses Main Chat `useDictation` + `DictationBar`; Android `ui/CodronVoiceInput.kt` reuses `DictationRecorder` + the same transcription call (transcribed only when the person taps Transcribe)
 - ☐ A13 "Update my site X" from Main Chat by name
 - ☐ A14 Phone notification opens the workspace on the right tab
@@ -253,3 +253,4 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - Website + app (pass 4): A12 voice input in the workspace composer, A15 idle notice with Keep working/Resume.
 - Website + app (pass 5): A28 duplicate a workspace.
 - Website + app (pass 6): A30 workspace list search, sort, folders and rename.
+- Website + app (pass 7): A11 PDF, ZIP and code-file attachments in workspace chat.

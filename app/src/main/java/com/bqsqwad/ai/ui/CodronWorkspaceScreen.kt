@@ -659,6 +659,14 @@ private fun CodronAgentPane(
     var autopilotSheet by remember { mutableStateOf(false) }
     var planMode by rememberSaveable(wsId) { mutableStateOf(false) }
     var images by remember { mutableStateOf<List<CodronImage>>(emptyList()) }
+    var docs by remember { mutableStateOf<List<CodronDoc>>(emptyList()) }
+    val pickDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            val (doc, problem) = loadCodronDoc(context, uri)
+            if (doc == null) error = problem ?: "That file couldn't be used."
+            else docs = (docs + doc).take(com.bqsqwad.ai.core.CodronUploads.MAX_FILES)
+        }
+    }
     var hours by remember { mutableIntStateOf(10) }
     var maxCredits by remember { mutableStateOf("") }
     var lastContinue by remember { mutableLongStateOf(0L) }
@@ -681,13 +689,19 @@ private fun CodronAgentPane(
     }.getOrNull()
 
     fun send(text: String, modeOverride: String? = null) {
-        val t = text.trim().ifEmpty { if (images.isNotEmpty()) "Use this image as a guide." else "" }
-        if (t.isEmpty() || busy) return
+        val t0 = text.trim().ifEmpty {
+            when { images.isNotEmpty() -> "Use this image as a guide."; docs.isNotEmpty() -> "Take a look at the attached files."; else -> "" }
+        }
+        if (t0.isEmpty() || busy) return
         val sendImages = images.map { it.mime to it.base64 }
+        val sendDocs = docs
         val mode = modeOverride ?: if (planMode) "plan" else "build"
-        input = ""; images = emptyList(); error = null; busy = true; liveText = ""; liveTools = emptyList()
+        input = ""; images = emptyList(); docs = emptyList(); error = null; busy = true; liveText = ""; liveTools = emptyList()
         job = scope.launch {
             try {
+                // A11: save attached files into uploads/ first, then tell the agent where they are.
+                val saved = sendDocs.map { d -> client.upload(wsId, d.name, d.mime, d.base64) }
+                val t = t0 + com.bqsqwad.ai.core.CodronUploads.describe(saved)
                 client.runAgent(wsId, history, t, autopilot, hours, maxCredits.toDoubleOrNull() ?: 0.0, mode = mode, images = sendImages) { ev ->
                     scope.launch(Dispatchers.Main) {
                         when (ev) {
@@ -866,6 +880,9 @@ private fun CodronAgentPane(
                 autopilot = autopilot, onAutopilotClick = { autopilotSheet = true },
                 images = images, onAttach = { pickImage.launch("image/*") },
                 onRemoveImage = { i -> images = images.filterIndexed { idx, _ -> idx != i } },
+                docs = docs,
+                onAttachFile = { pickDoc.launch(arrayOf("application/pdf", "application/zip", "application/x-zip-compressed", "text/*", "application/json", "application/octet-stream")) },
+                onRemoveDoc = { i -> docs = docs.filterIndexed { idx, _ -> idx != i } },
                 onSend = { send(input) },
                 onStop = { job?.cancel(); scope.launch { refresh(false, "stop") } },
             )
