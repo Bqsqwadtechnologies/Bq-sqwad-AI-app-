@@ -109,7 +109,7 @@ internal fun CodronProblemsCard(client: CodronClient, wsId: String, onOpen: (Str
 
 /** Console tab: live output of the running app; error lines open the file at that line. */
 @Composable
-internal fun CodronConsolePane(client: CodronClient, wsId: String, onOpen: (String, Int) -> Unit) {
+internal fun CodronConsolePane(client: CodronClient, wsId: String, paused: Boolean = false, onOpen: (String, Int) -> Unit) {
     var lines by remember { mutableStateOf<List<String>>(emptyList()) }
     var problems by remember { mutableStateOf<List<CodronDiagnostics.Problem>>(emptyList()) }
     var hasLog by remember { mutableStateOf<Boolean?>(null) }
@@ -132,7 +132,9 @@ internal fun CodronConsolePane(client: CodronClient, wsId: String, onOpen: (Stri
             .onFailure { error = it.message ?: "Could not read the console." }
         busy = false
     }
-    LaunchedEffect(wsId, live, nonce) {
+    // Live refresh stops while the workspace is idle (A15) so it can pause and save credits.
+    LaunchedEffect(wsId, live, nonce, paused) {
+        if (paused) return@LaunchedEffect
         load()
         while (live) { delay(4_000); load() }
     }

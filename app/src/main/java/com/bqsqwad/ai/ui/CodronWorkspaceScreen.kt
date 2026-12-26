@@ -25,6 +25,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -376,6 +378,14 @@ private fun CodronWorkspaceView(
     // A file + line to open in the Code tab (from Problems, Console or Changes).
     var openRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val openAt: (String, Int) -> Unit = { p, line -> openRequest = p to line; tab = 1 }
+    // A15: real taps/typing reset the idle timer; live panels pause when idle.
+    var lastInput by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var idle by remember { mutableStateOf(com.bqsqwad.ai.core.CodronIdle.State(com.bqsqwad.ai.core.CodronIdle.Phase.Active, 600)) }
+    var waking by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) { idle = com.bqsqwad.ai.core.CodronIdle.state(lastInput, System.currentTimeMillis()); delay(1_000) }
+    }
+    LaunchedEffect(tab) { lastInput = System.currentTimeMillis() }
     val unread = rememberCodronUnread(client, wsId, paused = tab == NOTIFICATIONS_TAB)
     var zipBytes by remember { mutableStateOf<ByteArray?>(null) }
     var zipBusy by remember { mutableStateOf(false) }
@@ -428,7 +438,39 @@ private fun CodronWorkspaceView(
             },
         )
     }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
+        Column(
+            Modifier.padding(pad).fillMaxSize().pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        lastInput = System.currentTimeMillis()
+                    }
+                }
+            },
+        ) {
+            if (idle.phase != com.bqsqwad.ai.core.CodronIdle.Phase.Active) {
+                val warning = idle.phase == com.bqsqwad.ai.core.CodronIdle.Phase.Warning
+                Surface(color = if (warning) Color(0x1FF5A524) else MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Coffee, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (warning) "Still there? This workspace pauses in ${com.bqsqwad.ai.core.CodronIdle.countdown(idle.secondsLeft)} to save your credits. Your files stay safe."
+                            else "Nobody has used this workspace for a while, so it may have paused to save your credits. Your files are safe.",
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(enabled = !waking, onClick = {
+                            scope.launch {
+                                waking = true
+                                runCatching { client.keepAlive(wsId) }
+                                    .onSuccess { lastInput = System.currentTimeMillis() }
+                                    .onFailure { notice = it.message ?: "Could not wake the workspace. Try again." }
+                                waking = false
+                            }
+                        }) { Text(if (waking) "Waking…" else if (warning) "Keep working" else "Resume") }
+                    }
+                }
+            }
             ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                 CODRON_TABS.forEachIndexed { i, (label, icon) ->
                     Tab(
@@ -461,7 +503,7 @@ private fun CodronWorkspaceView(
                         openUrl = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
                         onOpenProblem = openAt,
                     )
-                    CONSOLE_TAB -> CodronConsolePane(client, wsId, openAt)
+                    CONSOLE_TAB -> CodronConsolePane(client, wsId, paused = idle.phase == com.bqsqwad.ai.core.CodronIdle.Phase.Idle, onOpen = openAt)
                     NOTIFICATIONS_TAB -> CodronNotificationsPane(client, wsId) { unread.intValue = it }
                     else -> CodronPublishPane(
                         client, wsId,

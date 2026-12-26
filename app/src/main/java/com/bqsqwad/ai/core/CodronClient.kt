@@ -179,6 +179,9 @@ class CodronClient {
     suspend fun keepFiles(workspaceId: String, paths: List<String>): Int =
         action(workspaceId, "keep_files", JSONObject().put("paths", JSONArray(paths.take(200)))).optInt("kept")
 
+    /** A15: wake the workspace (or keep it awake) after the idle notice. */
+    suspend fun keepAlive(workspaceId: String) { action(workspaceId, "keepalive") }
+
     /** A16: live preview link with retry and backoff on brief network drops (never on billing errors). */
     suspend fun previewWithRetry(workspaceId: String, port: Int): String =
         withRetry(attempts = 3, initialDelayMs = 1_000, shouldRetry = { it is CodronException && (it.code == "network" || it.code == "timeout") }) {

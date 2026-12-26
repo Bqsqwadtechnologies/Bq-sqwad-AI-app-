@@ -180,10 +180,10 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - ☐ A9 Templates gallery with preview images
 - ☐ A10 Published web app → downloadable Android package
 - ☐ A11 PDF and ZIP attachments in workspace chat
-- ☐ A12 Voice input in the workspace composer
+- ✅ A12 Voice input in the workspace composer — website `CodronComposer` mic button reuses Main Chat `useDictation` + `DictationBar`; Android `ui/CodronVoiceInput.kt` reuses `DictationRecorder` + the same transcription call (transcribed only when the person taps Transcribe)
 - ☐ A13 "Update my site X" from Main Chat by name
 - ☐ A14 Phone notification opens the workspace on the right tab
-- ☐ A15 Idle auto-pause notice with Keep working
+- ✅ A15 Idle auto-pause notice with Keep working — `codron-idle.ts` (+3 tests) / `core/CodronIdle.kt` (+2 tests): warns 2 min before auto-stop based on real input, then shows Resume; live Console refresh stops while idle so the workspace can pause. New action `keepalive` (view)
 - ✅ A16 Retry with backoff on workspace/preview start — website `codron-retry.ts` on sandbox start and preview links; Android `previewWithRetry` and console reads use `withRetry` on network drops only
 - ☐ A17 Android offline mode with queued messages
 - ✅ A18 Editor autosave (web + app) — web + app: saves 1.5 s after typing stops (editors and up), with a 'Saving… / All changes saved' status; viewers get a read-only editor
@@ -250,3 +250,4 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - Prices: `screenshot_preview` = **0.1 credits per device snapshot** is now live in `codron-pricing.ts` (editable in Admin → BQ-Codron pricing, charged only after a snapshot succeeds). Other prices in the table above are still suggestions — add each one only when the feature it charges for exists.
 - **Next:** A20 (full-text search in chat history), A38 Android broadcast gate check, then the F-sections in order. Push after every item.
 - Website + app (pass 3): A2 Console tab, A3 clickable errors + Problems card, A16 retry with backoff, A24 per-file Keep/Undo.
+- Website + app (pass 4): A12 voice input in the workspace composer, A15 idle notice with Keep working/Resume.

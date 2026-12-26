@@ -205,6 +205,10 @@ fun CodronComposer(
     onStop: () -> Unit,
 ) {
     val shape = RoundedCornerShape(26.dp)
+    val currentValue by rememberUpdatedState(value)
+    val voice = rememberCodronVoice { text ->
+        onValueChange(listOf(currentValue.trim(), text).filter { it.isNotBlank() }.joinToString(" "))
+    }
     val pulse by rememberInfiniteTransition(label = "codronComposer").animateFloat(
         0f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "codronComposerPulse",
     )
@@ -224,6 +228,7 @@ fun CodronComposer(
                     }
                 }
             }
+            CodronVoiceStatus(voice)
             OutlinedTextField(
                 value = value, onValueChange = onValueChange,
                 placeholder = { Text(if (planMode) "Describe your idea — BQ-Codron will plan it first" else "Message BQ-Codron", color = Color.DarkGray) },
@@ -239,6 +244,7 @@ fun CodronComposer(
                 IconButton(onClick = onAttach, enabled = !busy && images.size < 3, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.AddPhotoAlternate, "Attach an image", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
+                CodronVoiceButton(voice, enabled = !busy)
                 SingleChoiceSegmentedButtonRow(Modifier.height(32.dp)) {
                     SegmentedButton(selected = planMode, onClick = { onPlanModeChange(true) }, shape = SegmentedButtonDefaults.itemShape(0, 2), icon = {}) {
                         Text("Plan", style = MaterialTheme.typography.labelSmall, color = Color.Black)
