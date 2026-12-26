@@ -105,3 +105,12 @@ Done: 2 on web (Android search sheet still to do), 6 (Versions; published-versio
 - Friendly errors, loading and empty states, and confirmation before destructive actions.
 - Typecheck, tests and build pass; Android CI is green.
 - Commit message lists what changed on each platform.
+
+## Workspace sharing on Android (December 2026)
+
+- `core/CodronRoles.kt` mirrors the website's role matrix (Owner > Admin > Editor > Viewer; unknown permissions are refused). Tests: `CodronRolesTest`.
+- `CodronClient.sharing(action, workspaceId, extra)` plus wrappers (`people`, `activity`, `shareableTeams`, `addPerson`, `updatePersonRole`, `updatePersonLimit`, `removePerson`, `leave`, `addTeam`, `updateTeam`, `removeTeam`) call native op `sharing`.
+- `ui/CodronSharePane.kt` (`CodronShareDialog`): People / Teams / Activity tabs, role menus (admins only grant below their role), monthly limits, invite-by-email, leave, confirm dialogs.
+- `CodronWorkspaceScreen.kt`: Share button in the workspace header; shared-workspace badge on list cards; delete only for owners; settings for admins; connected accounts for owners; pause for editors+; publish for editors+; viewers get a read-only notice instead of the composer and hand-off prompts don't auto-send.
+- The server is authoritative for every check; the app only hides what a role can't use.
+- Device Smoke Tests workflow fails on every recent commit because the emulator times out while booting (CI infrastructure, not app code).
