@@ -2538,7 +2538,7 @@ private fun chargeMainChatPdf(title: String, content: String): Double {
         if (status !in 200..299 || body?.optBoolean("ok", false) != true) {
             val code = body?.optString("error").orEmpty()
             if (status == 402 || code.contains("credit", ignoreCase = true) || code.contains("insufficient", ignoreCase = true)) {
-                error("You need 2 credits to generate a PDF.")
+                error("You don't have enough credits to generate a PDF. Top up to continue.")
             }
             error("The PDF could not be charged securely. Please try again.")
         }
@@ -6973,7 +6973,6 @@ fun CameraWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = f
                         else -> "CAMERA OFF"
                     })
                 }
-                Text(liveCameraPriceLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     when {
                         streamOnline -> "Your selected stream transport is active."
@@ -7817,7 +7816,6 @@ fun VoiceWorkspace(onOpenCredits: () -> Unit = {}, showDiagnostics: Boolean = fa
             active = active,
             audioLevel = liveUiState.audioLevel
         )
-        Text(liveVoicePriceLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)

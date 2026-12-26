@@ -214,7 +214,7 @@ class CodronClient {
     companion object {
         const val GENERIC_ERROR = "Something went wrong. Please try again."
         private val TECHNICAL = Regex(
-            "(\\bat\\s+\\S+\\(|Exception|TypeError|ReferenceError|SyntaxError|ECONN|ETIMEDOUT|ENOTFOUND|fetch failed|Firestore|googleapis|daytona|supabase|undefined|unexpected token|JSON|\\{\"|<html|<!doctype|status code|HTTP \\d{3}|Bearer\\s)",
+            "(\\bat\\s+\\S+\\(|Exception|TypeError|ReferenceError|SyntaxError|ECONN|ETIMEDOUT|ENOTFOUND|fetch failed|googleapis|sandbox id|undefined|unexpected token|JSON|\\{\"|<html|<!doctype|status code|HTTP \\d{3}|Bearer\\s)",
             RegexOption.IGNORE_CASE,
         )
 

@@ -68,7 +68,6 @@ fun CodronWorkspaceScreen(
     var showCreate by remember { mutableStateOf(false) }
     var accountsOpen by remember { mutableStateOf(false) }
     var topup by remember { mutableStateOf(false) }
-    var pricingOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
     // Request handed over from Main Chat after the user tapped "Open workspace".
     var handoff by remember { mutableStateOf(initialPrompt) }
@@ -120,7 +119,6 @@ fun CodronWorkspaceScreen(
             title = { Text("BQ-Codron Workspace") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
-                IconButton(onClick = { pricingOpen = true }) { Icon(Icons.Default.Payments, "Pricing") }
                 IconButton(onClick = { accountsOpen = true }) { Icon(Icons.Default.Key, "Connected accounts") }
                 IconButton(onClick = { load() }) { Icon(Icons.Default.Refresh, "Refresh") }
             },
@@ -128,7 +126,7 @@ fun CodronWorkspaceScreen(
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().padding(16.dp)) {
             Text("Your AI software engineer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Private cloud workspaces where BQ-Codron plans, codes, tests, previews and publishes websites, apps, APIs, games, 3D models and ML models. Same workspaces, features and prices as the website.",
+            Text("Private cloud workspaces where BQ-Codron plans, codes, tests, previews and publishes websites, apps, APIs, games, 3D models and ML models. Your workspaces stay in sync with the website.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -179,7 +177,7 @@ fun CodronWorkspaceScreen(
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(ws.optString("name"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${templateLabel(pricing, ws.optString("template"))} · ${fmtCredits(ws.optDouble("creditsSpent", 0.0))} credits used",
+                                        Text(templateLabel(pricing, ws.optString("template")),
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Spacer(Modifier.height(4.dp))
                                         val st = ws.optString("status")
@@ -200,7 +198,6 @@ fun CodronWorkspaceScreen(
         }
     }
 
-    if (pricingOpen) CodronPricingDialog(pricing) { pricingOpen = false }
     confirmDelete?.let { ws ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
@@ -246,12 +243,6 @@ private fun templateLabel(pricing: JSONObject?, id: String): String {
     return id
 }
 
-private fun fmtCredits(v: Double): String = when {
-    v >= 100 -> String.format("%.0f", v)
-    v >= 1 -> String.format("%.1f", v)
-    else -> String.format("%.2f", v)
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CodronCreateDialog(
@@ -288,7 +279,7 @@ private fun CodronCreateDialog(
                         }
                     }
                 }
-                Text("Running time is prepaid in 10-minute blocks and the workspace stops after 10 idle minutes.",
+                Text("The workspace stops on its own after 10 idle minutes and keeps your files.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -313,12 +304,6 @@ private val CODRON_TABS = listOf(
     "Changes" to Icons.Default.Difference,
     "Publish" to Icons.Default.Public,
 )
-
-private fun priceOf(pricing: JSONObject?, key: String): Double? {
-    val arr = pricing?.optJSONArray("items") ?: return null
-    for (i in 0 until arr.length()) { val it = arr.optJSONObject(i); if (it?.optString("key") == key) return it.optDouble("credits") }
-    return null
-}
 
 private val QUICK_ACTIONS = listOf(
     "Publish to web" to "Get this project ready for production (fix any build errors, use relative asset paths), run the production build, then publish it to the web with publish_site and give me the live link.",
@@ -397,7 +382,6 @@ private fun CodronWorkspaceView(
                     4 -> CodronChangesPane(client, wsId)
                     else -> CodronPublishPane(
                         client, wsId,
-                        price = priceOf(pricing, "publish_site"),
                         openUrl = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
                         shareUrl = { url ->
                             runCatching {
@@ -588,9 +572,6 @@ private fun CodronAgentPane(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
             }
-            val out = pricing?.optJSONArray("items")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.firstOrNull { it.optString("key") == "agent_output_token" } }
-            Text("Agent work is billed by tokens used" + (out?.let { " (output ${fmtCredits(it.optDouble("credits") * 1_000_000)} credits / 1M)" } ?: "") + "; running time in 10-minute blocks.",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -608,8 +589,6 @@ private fun CodronTaskCard(s: JSONObject, busy: Boolean, onStop: () -> Unit, onC
                 Text(STATUS_LABEL[status] ?: status, fontWeight = FontWeight.SemiBold)
                 if (s.optBoolean("autopilot")) { Spacer(Modifier.width(6.dp)); Icon(Icons.Default.Bolt, "Autopilot", Modifier.size(16.dp)) }
                 Spacer(Modifier.weight(1f))
-                val max = s.optDouble("maxCredits", 0.0)
-                Text("${fmtCredits(s.optDouble("creditsUsed", 0.0))}${if (max > 0) " / ${fmtCredits(max)}" else ""} credits", style = MaterialTheme.typography.labelSmall)
             }
             s.optString("statusLine").takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2) }
             for (i in 0 until minOf(todo.length(), 12)) {
@@ -712,7 +691,7 @@ private fun CodronAccountConnectCard(client: CodronClient, pending: JSONObject, 
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Connect your ${s.optString("name")} account", fontWeight = FontWeight.SemiBold)
             Text(pending.optString("reason").ifBlank { s.optString("purpose") }, style = MaterialTheme.typography.bodySmall)
-            Text("Cost: ${s.optString("cost")} You use your own account — BQ Sqwad never charges you for it. BQ-Codron credits still apply for the agent's work.",
+            Text("You use your own account with this service.",
                 style = MaterialTheme.typography.labelSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.optString("signupUrl")))) } }) { Text("Create account") }
@@ -950,37 +929,6 @@ private fun CodronPreviewPane(client: CodronClient, wsId: String, openUrl: (Stri
 }
 
 
-@Composable
-private fun CodronPricingDialog(pricing: JSONObject?, onDismiss: () -> Unit) {
-    val items = remember(pricing) {
-        val arr = pricing?.optJSONArray("items") ?: JSONArray()
-        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optBoolean("enabled", true) }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("BQ-Codron pricing") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Exact prices in BQ credits — the same on the website and the app.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (items.isEmpty()) Text("Prices are loading. Please try again in a moment.")
-                items.forEach { it ->
-                    val perToken = it.optString("unit").contains("token")
-                    val credits = it.optDouble("credits")
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(it.optString("label"), Modifier.weight(1f), fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
-                            Text(if (perToken) "${fmtCredits(credits * 1_000_000)} / 1M tokens" else "${fmtCredits(credits)} ${it.optString("unit")}",
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        }
-                        Text(it.optString("note"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
-}
 
 @Composable
 private fun CodronChangesPane(client: CodronClient, wsId: String) {
@@ -1042,7 +990,7 @@ private fun CodronChangesPane(client: CodronClient, wsId: String) {
 
 @Composable
 private fun CodronPublishPane(
-    client: CodronClient, wsId: String, price: Double?,
+    client: CodronClient, wsId: String,
     openUrl: (String) -> Unit, shareUrl: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1113,7 +1061,7 @@ private fun CodronPublishPane(
         if (site != null) TextButton(enabled = !busy, onClick = { confirmUnpublish = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Unpublish", color = MaterialTheme.colorScheme.error)
         }
-        Text((price?.let { "${fmtCredits(it)} credits per published version. " } ?: "") + "Up to 15 MB. Published pages run in a secure sandbox, separate from your BQ Sqwad AI account.",
+        Text("Up to 15 MB. Published pages run in a secure sandbox, separate from your BQ Sqwad AI account.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (confirmUnpublish) AlertDialog(
