@@ -102,6 +102,9 @@ class CodronClient {
     }
     suspend fun site(workspaceId: String): JSONObject? = action(workspaceId, "site").optJSONObject("site")
     suspend fun unpublish(workspaceId: String) { action(workspaceId, "unpublish") }
+    /** Find in files (same as the website): matching lines with file and line number. */
+    suspend fun searchCode(workspaceId: String, query: String, matchCase: Boolean = false, regex: Boolean = false): JSONObject =
+        action(workspaceId, "search", JSONObject().put("query", query.take(200)).put("matchCase", matchCase).put("regex", regex))
     /** Put an earlier published version back live (free and instant). Returns the updated site. */
     suspend fun siteRollback(workspaceId: String, version: Int): JSONObject =
         call("action", JSONObject().put("workspaceId", workspaceId).put("action", "site_rollback").put("version", version))

@@ -934,6 +934,24 @@ private fun CodronFilesPane(client: CodronClient, wsId: String) {
         busy = false
     }
     LaunchedEffect(wsId) { loadTree() }
+    var query by remember { mutableStateOf("") }
+    var matchCase by remember { mutableStateOf(false) }
+    var hits by remember { mutableStateOf<List<JSONObject>?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    fun openFile(p: String) = scope.launch {
+        busy = true
+        runCatching { client.action(wsId, "read", JSONObject().put("path", p)).optString("content") }
+            .onSuccess { content = it; dirty = false; msg = null; openPath = p }.onFailure { msg = it.message }
+        busy = false
+    }
+    fun search() = scope.launch {
+        if (query.isBlank()) return@launch
+        searching = true; msg = null
+        runCatching { client.searchCode(wsId, query, matchCase) }
+            .onSuccess { r -> val a = r.optJSONArray("hits") ?: JSONArray(); hits = (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
+            .onFailure { msg = it.message ?: "Search failed. Try again." }
+        searching = false
+    }
     val path = openPath
     if (path != null) {
         Column(Modifier.fillMaxSize().padding(8.dp)) {
@@ -961,20 +979,51 @@ private fun CodronFilesPane(client: CodronClient, wsId: String) {
             if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             IconButton(onClick = { loadTree() }) { Icon(Icons.Default.Refresh, "Refresh") }
         }
+        OutlinedTextField(
+            query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            placeholder = { Text("Find in files") }, singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = {
+                Row {
+                    IconButton(onClick = { matchCase = !matchCase }) {
+                        Text("Aa", fontWeight = if (matchCase) FontWeight.Bold else FontWeight.Normal,
+                            color = if (matchCase) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (hits != null) IconButton(onClick = { hits = null; query = "" }) { Icon(Icons.Default.Close, "Clear search") }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search() }),
+        )
+        if (searching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
         msg?.let { Text(it, Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall) }
+        val found = hits
+        if (found != null) {
+            val files = found.groupBy { it.optString("path") }
+            Text(if (found.isEmpty()) "No matches." else "${found.size} matches in ${files.size} files",
+                Modifier.padding(8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyColumn(Modifier.fillMaxSize()) {
+                files.forEach { (file, list) ->
+                    item(key = "f:$file") {
+                        Text(file, Modifier.padding(start = 12.dp, top = 8.dp), fontWeight = FontWeight.Medium, fontSize = 13.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    items(list, key = { "h:$file:${it.optInt("line")}" }) { h ->
+                        Row(Modifier.fillMaxWidth().clickable { openFile(file) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            Text("${h.optInt("line")}", Modifier.width(36.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(h.optString("text"), fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            return@Column
+        }
         LazyColumn(Modifier.fillMaxSize()) {
             items(entries, key = { it.optString("path") }) { e ->
                 val p = e.optString("path")
                 val dir = e.optBoolean("dir")
                 val depth = p.count { it == '/' }
-                Row(Modifier.fillMaxWidth().clickable(enabled = !dir) {
-                    scope.launch {
-                        busy = true
-                        runCatching { client.action(wsId, "read", JSONObject().put("path", p)).optString("content") }
-                            .onSuccess { content = it; dirty = false; msg = null; openPath = p }.onFailure { msg = it.message }
-                        busy = false
-                    }
-                }.padding(start = (12 + depth * 14).dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable(enabled = !dir) { openFile(p) }.padding(start = (12 + depth * 14).dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (dir) Icons.Default.Folder else Icons.Default.Description, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(p.substringAfterLast('/'), fontSize = 13.sp)
