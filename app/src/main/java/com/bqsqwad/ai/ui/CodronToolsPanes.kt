@@ -343,6 +343,8 @@ internal fun CodronToolsPane(
             install?.let { OutputBox((if (it.optBoolean("ok")) "Installed" else "Install failed") + " with " + it.optString("manager") + "\n" + it.optString("output")) }
         }
 
+        CodronGitSyncCard(client, wsId, openUrl) { notice = it }
+
         ToolCard(Icons.Default.CloudSync, "GitHub", "Import a repository or push your work, using your own connected GitHub account.") {
             OutlinedTextField(repo, { repo = it.take(200) }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("owner/repository") })
             OutlinedTextField(branch, { branch = it.take(100) }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Branch") })

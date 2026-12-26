@@ -197,6 +197,36 @@ class CodronClient {
             readTimeoutMs = 360_000,
         ).optString("url")
 
+    // ---- Two-way Git sync (same actions as the website) ----
+
+    /** { linked, providerName, repo, branch, auto, live, pendingPull, url, lastSync: { at, summary } } */
+    suspend fun gitSyncGet(workspaceId: String): JSONObject =
+        action(workspaceId, "git_sync_get").optJSONObject("sync") ?: JSONObject()
+
+    suspend fun gitSyncConnect(
+        workspaceId: String, provider: String, create: Boolean, repo: String, name: String,
+        isPrivate: Boolean, branch: String, bitbucketWorkspace: String,
+    ): JSONObject {
+        val extra = JSONObject().put("workspaceId", workspaceId).put("action", "git_sync_connect")
+            .put("provider", provider).put("create", create).put("branch", branch.trim().ifBlank { "main" })
+        if (create) {
+            if (name.isNotBlank()) extra.put("name", name.trim().take(64))
+            extra.put("private", isPrivate)
+            if (provider == "bitbucket") extra.put("bitbucketWorkspace", bitbucketWorkspace.trim())
+        } else extra.put("repo", repo.trim())
+        return call("action", extra, readTimeoutMs = 360_000).optJSONObject("sync") ?: JSONObject()
+    }
+
+    suspend fun gitSyncNow(workspaceId: String): JSONObject =
+        call("action", JSONObject().put("workspaceId", workspaceId).put("action", "git_sync_now"), readTimeoutMs = 360_000)
+            .optJSONObject("sync") ?: JSONObject()
+
+    suspend fun gitSyncAuto(workspaceId: String, auto: Boolean): JSONObject =
+        action(workspaceId, "git_sync_auto", JSONObject().put("auto", auto)).optJSONObject("sync") ?: JSONObject()
+
+    suspend fun gitSyncDisconnect(workspaceId: String): JSONObject =
+        action(workspaceId, "git_sync_disconnect").optJSONObject("sync") ?: JSONObject()
+
     // ---- Problems, Console and per-file review (same actions as the website) ----
 
     /** Type and lint problems: { problems: [{file,line,column,severity,message,source}], summary, checked }. */

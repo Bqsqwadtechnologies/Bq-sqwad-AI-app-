@@ -260,3 +260,6 @@ Free: notifications, rollback, search in files, autosave, retries, settings, sha
 - Website + app (pass 9): A32 comments on files and lines. Note: run the website tests with `npx vitest run --no-file-parallelism` in a busy sandbox — a few billing tests time out under full parallel load.
 - Website + app (pass 9): A50 workspace first-run tour (app-wide tour still open).
 - **Owner rule (26 Dec, pass 10): files are AI-only.** People can no longer edit, create or save files by hand, or type terminal commands. Only BQ-Codron changes files (through the chat), so every change is reviewable and versioned. Server refuses `write`, `run`, `background` for everyone (`personMayCallAction` in `codron-access.ts` + test; Android `core/CodronFilePolicy.kt` + `CodronFilePolicyTest`). Editors are read-only with a "Read-only · ask BQ-Codron in Chat" note; the Terminal tab shows the setup log and an "Ask BQ-Codron in Chat" button. This overrides A18 manual autosave and the editing parts of A20.
+
+## Two-way Git sync (26 Dec 2026) — DONE
+- Same as website: Tools tab → Git sync card (`ui/CodronGitSyncCard.kt`), rules in `core/CodronGitSync.kt` (+ test), client calls `gitSync*` in `CodronClient.kt`. Server work lives on the website (`git_sync_*` actions through /api/native/codron).
